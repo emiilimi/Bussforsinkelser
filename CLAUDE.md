@@ -431,6 +431,9 @@ kollektivtrafikk, Svipper og Vy — **ikke Skyss eller Ruter**.
   SISTE ledd** (`stableSjId()` i `lib/trip-shared.ts`) — det bytter kun ved ekte
   ruteendring. Å matche på hele id-en gir ~1 dag og feiler stille. Se STATUS.md
   2026-07-23 for hvordan dette gjorde all overgangsstatistikk pool-basert.
+- **Ekko-avganger**: av og til kommer en hel ekstra kopi av Skyss-dagen med
+  avgangs-id UTEN kodeverk (`20952949_202833`), mest med forsinkelse 0,0.
+  `compute_delays()` kaster id-er uten «:» (2026-11-28, se STATUS.md).
 - `vehicleMode = NULL` → buss (`fillna("bus")`). Dette er GENERELL kode, ikke
   Skyss-spesifikt. Se «Multimodal» over for faktisk mode-fordeling — påstanden
   om at «kun ferge er eksplisitt tagget» stemte ikke: også `rail` og `tram`

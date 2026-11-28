@@ -80,8 +80,12 @@ DB_PATH = os.environ.get(
 # tatt i perioden over — konsolidert inn i andre kodeverk eller sovende.
 _ALL_OPERATORS = (
     "SKY,MOR,INN,OST,RUT,KOL,VYG,TRO,BRA,FIN,NOR,"
-    "AKT,ATB,BNR,NBU,FLI,FLT,GOA,VOT,AVI,BFO,TEL"
+    "AKT,ATB,BNR,NBU,FLI,FLT,GOA,VOT,AVI,BFO,TEL,SJN"
 )
+# SJN: SJ Norge (Dovre-, Nordlands-, Rauma- og Meråkerbanen) kom via BNR fram
+# til 15.11.2026 og fikk egen dataSource fra 16.11 — uten den i lista ble ALLE
+# SJ-togene kastet i elleve dager (oppdaget 2026-11-28). Sjekk lista mot
+# `SELECT DISTINCT dataSource` i BQ når en operatør plutselig forsvinner.
 OPERATORS: list[str] = [
     op.strip() for op in os.environ.get("BQ_OPERATOR", _ALL_OPERATORS).split(",") if op.strip()
 ]
@@ -212,6 +216,20 @@ def compute_delays(df: pd.DataFrame) -> pd.DataFrame:
     dropped = before - len(df)
     if dropped:
         log.info("  Dropped %d rows with non-NSR stopPointRef (legacy routes)", dropped)
+    # Drop avgangs-id-er uten NeTEx-kodeverk («20952949_202833» i stedet for
+    # «SKY:ServiceJourney:20-212206-20952949»). Skyss sender av og til en hel
+    # ekstra kopi av dagen i det formatet (16.10, 19.10, 23.11: ~218 000 rader,
+    # 85–94 % er samme linje/stopp/rutetid som en ekte rad) — og 63–71 % av
+    # dem har forsinkelse nøyaktig 0,0, altså rutetider sendt som målinger
+    # (samme feil som Bybanen, se lib/trip-model.ts REFERENCE_LINES). De gjorde
+    # Bergen-statistikken for de dagene halvt «falsk punktlig». Funnet
+    # 2026-11-28; alle 798 000 slike rader 23.06–23.11 var SKY.
+    before = len(df)
+    sj = df["serviceJourneyId"]
+    df = df[sj.isna() | sj.astype(str).str.contains(":", regex=False)]
+    dropped = before - len(df)
+    if dropped:
+        log.info("  Dropped %d rows with non-NeTEx serviceJourneyId (duplicate echo feed)", dropped)
     return df
 
 

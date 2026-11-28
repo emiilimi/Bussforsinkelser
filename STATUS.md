@@ -3,7 +3,35 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-11-11
+**Sist oppdatert**: 2026-11-28
+
+## Endringslogg — 2026-11-28: ekko-avganger fra Skyss fjernet, nattjobben holder seg våken
+
+**Ekko-avganger.** Skyss sender av og til en hel ekstra kopi av dagen der
+avgangs-id-en mangler kodeverk (`20952949_202833` i stedet for
+`SKY:ServiceJourney:20-212206-20952949`). 16.10, 19.10 og 23.11 var det
+~218 000 slike rader (like mange som de ekte), 85–94 % med samme linje,
+stopp og rutetid som en ekte rad, og 63–71 % med forsinkelse nøyaktig 0,0.
+Det er de samme «falske» dagene som Bybane-funnet 2026-11-11. Totalt 797 838
+rader 23.06–23.11, alle SKY. De trakk Bergen-statistikken mot «i rute» i
+linje-/timespoolene og det nye rutetid-nivået i legg-tidene (avgangsoppslag
+på stabil id traff dem ikke).
+- `compute_delays()` (ingest.py, brukes av ingest_lite/backfill_operator)
+  kaster nå id-er uten «:».
+- `pipeline/drop_echo_journeys.py --apply` renset ukefilene (W26–W48) og
+  `reise.db` (272 392 rader). Originalene ligger i
+  `data/reise-parquet/.backup-echo/`. Neste nattjobb bygger aggregatene på
+  nytt (ukefilene er endret) og laster opp.
+
+**Nattjobben 27.11 feilet** fordi PC-en gikk i moderne ventemodus 18:21
+(«Idle Timeout», skjermen slukket) midt i overgangssteget, og senere på
+batteri. På S0ix-maskiner holder ikke `ES_SYSTEM_REQUIRED` maskinen våken når
+skjermen slukkes; `nightly_reise.ps1` ber nå også om `ES_DISPLAY_REQUIRED`
+når den står på strøm (ikke på batteri).
+
+**Oppdaget, ikke rettet:** SJ Norge (`SJN`, ~1 300 rader/dag), `SJV` og `TM`
+har ikke kommet inn siden 16.11. Se under.
+
 
 ## Endringslogg — 2026-11-11: bedre overgangs- og ankomstmodell (`feat/reise-modell`, utkast)
 
