@@ -160,8 +160,14 @@ function operatorOf(lineRef: string): string {
  * statistikk i reiseplanleggeren falt over på DuckDB (40–110 s) — for å få
  * med én dag av 30. Statistikk som mangler den nyeste dagen er langt bedre
  * enn ingen statistikk på et halvt minutt. Ved større etterslep: DuckDB.
+ *
+ * 2026-11-28: 2 → 5. Nattjobben feilet to netter på rad (27.–28.11, PC-en i
+ * ventemodus), og med 2 ville neste opplasting av ukefilene sendt hele
+ * reiseplanleggeren til DuckDB. 5 er taket: filene dekker 35 dager og
+ * standardvinduet 30 (DEFAULT_STATS_WINDOW_DAYS), så ved mer etterslep
+ * starter vinduet før filene uansett (`window.dateFrom < idx.from`).
  */
-export const TRANSFER_MAX_LAG_DAYS = 2;
+export const TRANSFER_MAX_LAG_DAYS = 5;
 
 function addDaysIso(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
