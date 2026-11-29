@@ -3,7 +3,34 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-11-28
+**Sist oppdatert**: 2026-11-29
+
+## Endringslogg — 2026-11-29: rensingen er i produksjon
+
+Nattjobben ble startet for hånd 28.11 kl. 22:36 og ble ferdig 29.11 kl. 12:08
+(`logs/reise-2026-11-28.log`, «Reise nightly OK»):
+- Hentet 27.11 med `SJN` i operatørlista; ingen ekko-rader den dagen.
+- Overgangsfilene: 2000 filer, 722 MB, 24.10–27.11, **29 operatører**.
+- PC-en sov fra 23:17 til 11:29 midt i opplastingen (lokket/batteri — se
+  under). Første forsøk ble drept etter 30 min, det andre gikk gjennom:
+  12 ukefiler (W39–W48 renset), manifest, overgangsfiler, så summary,
+  stops og names.
+- `https://parquet.sentur.no/stats_summary.json` → `dates.max = 2026-11-27`.
+  28.11 hentes av neste kjøring.
+
+Kontroll i `reise.db` etterpå (rader per dag):
+
+| dato | INN | SJN | ekko |
+|---|---|---|---|
+| 20.11 | 107 287 | 1 545 | 0 |
+| 26.11 | 106 056 | 1 511 | 0 |
+| 27.11 | **68 750** | 1 489 | 0 |
+
+**Åpent:** Innlandstrafikk (`INN`) mangler ~35 % 27.11 — allerede i
+BigQuery (72 000 rader mot vanlig ~106 000), altså hull i kilden, ikke hos
+oss. Sjekk om BigQuery har fått resten før dagen faller ut av
+7-dagersvinduet (`backfill_operator.py --operator INN --from 2026-11-27 --to
+2026-11-27 --dry-run`).
 
 ## Endringslogg — 2026-11-28: ekko-avganger fra Skyss fjernet, nattjobben holder seg våken
 

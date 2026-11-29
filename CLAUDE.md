@@ -152,7 +152,11 @@ Et steg som feiler stopper ikke de andre; natten meldes som feilet til slutt.
 **Lukket lokk** gir «moderne ventemodus»: prosessene går videre, men strupet
 ~50× (31.10: én omgang overgangsfiler ~2 t mot 1,5 min), og fristene er
 veggklokke. Med lokk åpent + strøm: transfer ~8, summary ~5, stops ~7, names
-~6 min. Vaken-kravet i skriptet hindrer ikke lokk-hvile.
+~6 min. Vaken-kravet i skriptet hindrer ikke lokk-hvile. På strøm ber
+skriptet også om `ES_DISPLAY_REQUIRED` (2026-11-28): på denne S0ix-maskinen
+holder ikke `ES_SYSTEM_REQUIRED` alene den våken når skjermen slukkes. På
+batteri gjøres det ikke (loggen sier fra), og da kan den fortsatt sove —
+28.11 sov den 12 timer midt i opplastingen, og retry-en tok resten.
 Loggen skrives først når et steg er FERDIG — en logg som slutter brått kan
 bety «kjører» (se om python bruker CPU / `reise.db-wal` endres) eller «drept»
 (System-loggen: 1074 omstart, 41/6008 strømbrudd, 42 hvilemodus).
