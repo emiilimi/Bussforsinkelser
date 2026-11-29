@@ -11,6 +11,14 @@ Nettsted for historisk forsinkelsesstatistikk for bussruter i Norge.
 **Stack**: React 19 + Recharts + Leaflet (frontend), Express 5 + better-sqlite3 + Drizzle ORM (backend), Python pipeline (BigQuery → SQLite).
 **Routing**: wouter (ikke React Router).
 **Styling**: Tailwind CSS 4 + shadcn/ui (Radix-basert).
+**Visuelt uttrykk (2026-11-29)**: varmt papir/blekk (HSL-tokens i
+`client/src/index.css`), én skrift — Schibsted Grotesk — også for
+`font-mono`/tall, liten radius, kort uten skygge. Reiseplanleggeren bruker
+venstrestrek (`border-l-[6px]`) for svar og advarsler, farget prikk foran
+tekst i stedet for fargede merker, og svarte brikker for linjenummer. Ikke
+legg inn nye fargede «pill»-merker, gradienter, skygger eller pynte-ikoner
+(skjold, gnister) — det var det som gjorde siden «AI-generert». Se STATUS.md
+2026-11-29.
 **Datahenting**: React Query med `staleTime: Infinity`, `refetchOnWindowFocus: false`, `retry: false`.
 
 ---
@@ -150,7 +158,7 @@ Scheduler på denne PC-en, 05:00 daglig (eller når PC-en våkner):
    ukefilene: `--only parquet,transfer`) → `summary` (Oversikt/Topplister) →
    `stops` (Stoppanalyse) → `names`. Ukefilene venter på overgangsfilene fordi
    reiseplanleggeren faller tilbake til DuckDB når manifestet er mer enn
-   `TRANSFER_MAX_LAG_DAYS` (2) dager nyere enn `transfer/index.json`
+   `TRANSFER_MAX_LAG_DAYS` (5) dager nyere enn `transfer/index.json`
    (`transferCovers`). Feiler overgangssteget, lastes ukefilene opp alene —
    før 2026-11-25 sendte det ALL statistikk til DuckDB allerede etter én dag.
 3. `--skip-fresh` (`.aggregate_state.json` i PARQUET_DIR) hopper over steg som

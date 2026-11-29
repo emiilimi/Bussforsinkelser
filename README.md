@@ -1,6 +1,6 @@
 # Bussforsinkelser
 
-Historisk og sanntids-statistikk over forsinkelser i offentlig transport i Norge, region for region. Dekker 19 operatører (Skyss, Ruter, AtB, Kolumbus, Brakar m.fl.) og alle ruteslag SIRI ET-feeden inkluderer (per nå primært buss + flybuss).
+Historisk og sanntids-statistikk over forsinkelser i offentlig transport i Norge, region for region. Dekker 29 operatører (Ruter, Skyss, AtB, Kolumbus, Vy, SJ Norge, Avinor m.fl.; tellet i overgangsfilene 2026-11-27) og alle ruteslag SIRI ET-feeden har: buss, T-bane (kommer som `bus`), trikk, tog, båt og fly. Se «Multimodal» i CLAUDE.md.
 
 **Datakilde**: Entur SIRI ET (BigQuery) + NSR (National Stop Registry). NLOD 2.0.
 
@@ -35,6 +35,7 @@ Se [STATUS.md](STATUS.md) for full endringslogg, [ARCHITECTURE.md](ARCHITECTURE.
 | `/reise` | Reiseplanlegger — Entur JP v3 + DuckDB-persentiler + empirisk overgangssannsynlighet |
 | `/avganger` | Sanntidsavganger fra valgt stoppested + historisk delay-overlay |
 | `/metode` | Dokumentasjon i tre nivåer (alle / lett teknisk / detaljert metodikk) |
+| `/passasjerer` | Passasjertellinger (samferdselsdata.no): belegg, passasjertimer tapt, stoppkart |
 
 ---
 
@@ -150,7 +151,23 @@ pipeline/export_parquet.py → data/parquet/YYYY-WXX.parquet (ZSTD)
 
 ---
 
-## TODO — før offisiell promotering og deling
+## Gjenstår før lansering (status 2026-11-29)
+
+Reiseplanleggeren på `feat/reise-modell` (preview) er klar til vurdering;
+produksjonen (`reise`, sentur.no) ligger bak. I prioritert rekkefølge:
+
+1. **Slå `feat/reise-modell` inn i produksjon** — brukertest-rettelser, ny
+   modell og nytt visuelt uttrykk. Krever Emilies ja.
+2. **Nattjobben i skyen** — i dag kjører den på Emilies PC og stopper når den
+   sover (se CLAUDE.md, «Daglig nightly-jobb»).
+3. **Beslutninger H og I** i `docs/brukertester.md` (bytte som nesten alltid
+   ryker; forslag der viktigste legg mangler data).
+4. **PWA + fornerder.sentur.no** (C og E; `docs/app-store.md`).
+5. **Ringlinjer og endestopp-hopp i dataene** (A og G).
+
+Listene under er fra mai 2026 og står som historikk.
+
+## TODO — før offisiell promotering og deling (mai 2026)
 
 Listene baserer seg på den interne fase-planen (tre Explore-agenter gjennomgikk hele kodebasen i mai 2026). Fase 1 er i hovedsak ferdig; fase 2 (skalering, infrastruktur) er utsatt til etter første promotering.
 
@@ -190,7 +207,7 @@ Listene baserer seg på den interne fase-planen (tre Explore-agenter gjennomgikk
 - [ ] CSV / JSON eksport-endepunkter for bussselskaper og forskere
 - [ ] OpenAPI/Swagger-dokumentasjon for `/api/*`
 - [ ] URL state persistence på alle sider (refresh skal beholde filtre)
-- [ ] Share/copy-link-knapper på reise-, linje- og stoppsider
+- [x] Share/copy-link-knapp på reisesiden (`ShareButton`) — linje/stopp gjenstår
 - [ ] Diagnostics-endepunkt som eksponerer `data/diagnostics/*.json` til frontend
 - [ ] Parquet retention/cleanup (etter ~6 måneder)
 - [ ] Outlier-håndtering: skille reelle disruption-hendelser fra GPS-feil i >±120 min-forsinkelser

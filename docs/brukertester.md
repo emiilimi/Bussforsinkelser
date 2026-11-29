@@ -107,9 +107,16 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   (a) som nå; (b) regn også forslag helt uten data etter rutetiden, merket
   «vi vet ikke hvor ofte»; (c) ikke anbefal forslag der et legg uten data
   er mer enn halve reisetiden. Jeg heller mot (c).
-- **B. Overgangsfilene i produksjon** er fra 23.11. Start nattjobben på nytt
-  (`Start-ScheduledTask -TaskName 'Bussforsinkelser Reise nightly'`) med
-  lokket åpent og strøm tilkoblet.
+- ~~**B. Overgangsfilene i produksjon** er fra 23.11.~~ ✅ Nattjobben ble
+  kjørt 28.–29.11; produksjonen har data til 27.11 (renset for Skyss'
+  ekko-avganger, SJ Norge med). `TRANSFER_MAX_LAG_DAYS` er hevet til 5.
+
+## Etter kampanjen
+
+- **2026-11-29 — nytt visuelt uttrykk** (`044442f`): papir/blekk, én
+  grotesk, svaret som stor overskrift, prikker i stedet for fargede merker.
+  Ingen funn er endret av dette, men neste runde bør se på om «Anbefalt» og
+  prikkfargene leses like lett som de gamle merkene. Se STATUS.md 2026-11-29.
 
 ## Runder
 

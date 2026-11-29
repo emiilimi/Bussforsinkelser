@@ -3,7 +3,65 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-11-25
+**Sist oppdatert**: 2026-11-29
+
+## Endringslogg — 2026-11-29: nytt visuelt uttrykk i reiseplanleggeren (`feat/reise-modell`)
+
+Mål: mindre «standard shadcn/AI-generert» utseende, mer som en ruteplan på
+papir. Endret i `index.css` (tokens — slår gjennom på hele siten),
+`index.html` (skrift), `ui/card.tsx` og `trip-planner.tsx`. Commit `044442f`.
+
+- **Én skrift:** Schibsted Grotesk (Google Fonts) erstatter Inter + Space Mono.
+  `--font-mono` peker på samme grotesk, så `font-mono`-klassene (tider, tall)
+  får fete, store tall uten maskinskrift; `code/pre/kbd` beholder systemets
+  monospace. `.font-mono` bruker `lining-nums` — `tabular-nums` ga bred luft
+  rundt kolon i store størrelser («07 : 45»).
+- **Tokens:** varmt papir (`40 20% 97%`) og blekk (`30 10% 9%`) i stedet for
+  kald grå/blå; primærfarge = blekk. Mørk modus tilsvarende varm.
+  `--radius` 0,3 rem. Kort uten skygge, `rounded-lg`.
+- **Svaret** («Dra kl. 07:45») er en stor overskrift med 6 px svart
+  venstrestrek, ikke en grønn boks med skjold-ikon. Advarsel = samme form med
+  gul strek.
+- **Enkel visning:** tider `07:45 – 08:17` i stor, fet skrift; «Anbefalt» som
+  liten versal-etikett på egen linje (på 375 px ble den kuttet og «32 min»
+  brøt over to linjer da den sto på tidsraden); anbefalt kort får 2 px svart
+  ramme. Fargede merker er byttet mot en farget prikk foran teksten
+  (grønn/gul/rød), linjenummer er svarte brikker.
+- **Full visning:** «Tryggest»-merket er en svart brikke, «Dra senest»-dommen
+  har venstrestrek i stedet for grønn boks, skjold-ikonene er fjernet.
+  Pilleknapper (eksempelsøk, siste reiser, transportmiddelfilter) har rette
+  hjørner. Resten av full visning (klokke-merke, «Direkte», P80-merket) er
+  ikke gått over ennå.
+
+Verifisert på 375 px (ingen horisontal rulling, ingenting kuttet), lys og
+mørk modus, utvidet kort. `tsc` rent, `script/test-live.ts` 13/13.
+**Kjent:** logoen (`sen-tur-logo-compact.svg`) har mørk tekst og forsvinner i
+mørk modus — var slik før også.
+
+## Endringslogg — 2026-11-28: overgangsfilene tåler 5 dagers etterslep (`feat/reise-modell`)
+
+`TRANSFER_MAX_LAG_DAYS` 2 → 5 (`lib/transfer-data.ts`, `8183a2d`). Vinduet er
+30 dager og filene dekker 35, så 5 er det meste som fortsatt gir et fullt
+vindu. Med 2 falt ALL reisestatistikk til DuckDB (tregt) etter to netter der
+overgangssteget feilet mens ukefilene ble lastet opp. Datafeilene fra samme
+dag (Skyss' ekko-avganger, SJ Norge) er rettet på `reise-preview` — se
+STATUS.md der, 2026-11-28 og 2026-11-29.
+
+## Endringslogg — 2026-11-25–27: brukertest-kampanje, runde 0–9 (`feat/reise-modell`)
+
+To dager med jevnlige realistiske søk på mobil (375 px, enkel visning). 51
+funn; alt som var klart feil er rettet i `084e60b`…`7ed8ce4`. Full logg med
+funn, commits og åpne beslutninger (A–I): `docs/brukertester.md`. Det
+viktigste:
+- Ringlinjer (T-bane 5) og plan-grafen — se oppføringen 2026-11-25 (4) under.
+- Stoppsøket finner bussterminalen og «<by> sentrum» uansett hva byen kaller
+  den (`307451f`, `952480c`); eksempelsøk for nye brukere (`0846115`).
+- Reiser med bare Bybanen ble aldri ferdig beregnet: spørringen var slått av
+  når det ikke fantes par å slå opp (`b5fbaca`).
+- «Raskere»-merknaden om tidligere avganger vises ikke når valget allerede
+  holder fristen (`7ed8ce4`).
+- Samme ankomsttid i kort og stoppliste, «ferja» for bilferjer, nattsøk uten
+  treff, fly i enkel visning (runde 3–6).
 
 ## Endringslogg — 2026-11-25 (4): ringlinjer, plan-grafen og linjevelgeren (`feat/reise-modell`)
 
@@ -35,7 +93,7 @@ toget «tok igjen» forsinkelsen. Nå én kurve per legg + forklaring i klarteks
 **Nattjobben 25.11:** overgangssteget ble drept to ganger (omgangene ble
 tregere: 149 → 522 → 911 s; PC-en sov og/eller annen DuckDB-last samtidig), og
 ukefilene for 24.11 gikk ut alene. Da falt ALL reisestatistikk til DuckDB.
-`transferCovers` tåler nå `TRANSFER_MAX_LAG_DAYS = 2` dagers etterslep.
+`transferCovers` tåler nå `TRANSFER_MAX_LAG_DAYS = 2` dagers etterslep (5 fra 2026-11-28).
 
 **Linjevelgeren** i Linjeanalyse var 1957 px bred over hele skjermen:
 `w-[--radix-popover-trigger-width]` er Tailwind 3-syntaks og gir ugyldig CSS i

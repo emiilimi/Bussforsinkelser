@@ -2,7 +2,11 @@
 
 > **Levende dokument.** Claude oppdaterer denne fila etter hvert som faser blir
 > ferdige. Sjekk **Statustabellen** for hvor vi er.
-> Sist oppdatert: 2026-06-28 (Fase 1–3 kode ferdig).
+> Sist oppdatert: 2026-11-29. **Fasene under er gjennomført** — siten kjører
+> på sentur.no, og nattjobben (`scripts/nightly_reise.ps1`) holder dataene
+> ferske. Dagens status står i STATUS.md; hva som gjenstår før lansering står
+> i README.md («Gjenstår før lansering»). Resten av dokumentet er planen slik
+> den ble laget sommeren 2026.
 >
 > ⚠️ **Fase 3-avsnittene lenger nede er HISTORISK plan, ikke gjeldende oppsett.**
 > Der står det «start på `r2.dev`, flytt til custom domene senere» — flyttingen
@@ -112,11 +116,11 @@ reiseplanleggeren aldri leser. Den slanke pipelinen dropper alle disse.
 
 | Fase | Beskrivelse | Status |
 |---|---|---|
-| **1** | Slanket daglig pipeline (kun `journey_stop_daily`) + R2 | 🟡 Pågår (kode klar, venter backfill/bøtte) |
-| **2** | Entur-proxy som Pages Functions (+ cursor + pointsOnLink) | 🟢 Kode ferdig (venter deploy) |
-| **3** | Eget `reise`-byggemål i repoet (router/sidebar trimmet) | 🟢 Kode ferdig (bygger grønt) |
-| 4 | Nye funksjoner: tidligere/senere avganger + Leaflet-kart | ⚪ Ikke startet |
-| 5 | `/journey` + `/stops` + linjeanalyse portet til Parquet | ⚪ Ikke startet |
+| **1** | Slanket daglig pipeline (kun `journey_stop_daily`) + R2 | ✅ I drift (nattjobb, publiseres i biter) |
+| **2** | Entur-proxy (Cloudflare Worker) | ✅ I drift |
+| **3** | Eget `reise`-byggemål i repoet (router/sidebar trimmet) | ✅ I drift (sentur.no) |
+| 4 | Nye funksjoner: tidligere/senere avganger + Leaflet-kart | ✅ Ferdig 4. juli; rutekart senere |
+| 5 | `/journey` + `/stops` + linjeanalyse portet til Parquet | ✅ Ferdig (5a 5. juli; stopp-/linjefiler senere) |
 
 Tegnforklaring: ✅ ferdig · 🟢 kode ferdig · 🟡 pågår · ⚪ ikke startet
 

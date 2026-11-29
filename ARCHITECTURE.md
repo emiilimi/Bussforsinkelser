@@ -1,5 +1,10 @@
 # Bussforsinkelser — Arkitektur og funksjonsoversikt
 
+> **Skrevet mai 2026 for full-bygget (Express + SQLite).** Sen Tur
+> (reise-bygget, sentur.no) har ingen server-DB: dataene ligger som Parquet,
+> overgangs-, stopp- og linjefiler på R2 og leses i nettleseren. Gjeldende
+> dataflyt, filer og fallgruver står i CLAUDE.md; endringer i STATUS.md.
+
 ---
 
 ## Dataflyt (overordnet)
