@@ -20,7 +20,7 @@ import {
   Navigation, Search, Clock, ArrowRight, AlertTriangle, CheckCircle,
   ArrowDown, ChevronDown, ChevronUp, Footprints, Bus, Train, Ship, TramFront,
   Accessibility, ArrowDownUp, ArrowUpDown, Calendar,
-  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, ShieldCheck, History, X,
+  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X,
 } from "lucide-react";
 import { BusLoading } from "@/components/bus-loading";
 import { SectionLabel, StopRow } from "@/components/stop-picker";
@@ -3057,7 +3057,9 @@ function TripCard({
       estimatedTimes.boardLabel, estimatedTimes.boardLive]);
 
   return (
-    <Card className={cn("transition-all", index === 0 && "border-primary/50", safest && "border-emerald-500/70 ring-1 ring-emerald-500/30")}>
+    <Card className={cn("transition-colors", simple
+      ? recommended && "border-2 border-foreground"
+      : safest && "border-2 border-foreground")}>
       <div
         className="cursor-pointer p-4 pb-3"
         onClick={onToggleExpanded}
@@ -3071,35 +3073,37 @@ function TripCard({
           const tw = transferAnalysis.hasTransfers && transferAnalysis.overallProb >= 0
             ? transferWords(transferAnalysis.overallProb)
             : null;
-          const toneCls = (t: "good" | "warn" | "bad") =>
+          // Én farget prikk foran teksten, som på en avgangstavle — ikke
+          // pastellpiller (2026-11-29, «mindre KI-generert»).
+          const dot = "inline-flex items-center gap-1.5 before:content-[''] before:size-2 before:rounded-full before:shrink-0";
+          const toneCls = (t: "good" | "warn" | "bad") => cn(dot,
             t === "good"
-              ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+              ? "text-foreground before:bg-emerald-600"
               : t === "warn"
-                ? "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900"
-                : "bg-red-50 text-red-800 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900";
+                ? "text-amber-900 dark:text-amber-300 before:bg-amber-500"
+                : "text-red-800 dark:text-red-300 before:bg-red-600");
+          const missCls = cn(dot, "text-amber-900 dark:text-amber-300 before:border-2 before:border-amber-500 underline decoration-dotted underline-offset-2");
           return (
             <div className="space-y-2">
+              {recommended && (
+                <div className="text-[11px] font-bold uppercase tracking-[0.1em] -mb-1">Anbefalt</div>
+              )}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-2 font-mono">
-                  <span className="text-lg font-bold">{formatTime(pattern.expectedStartTime)}</span>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground self-center" />
-                  <span className="text-lg font-bold">{formatTime(pattern.expectedEndTime)}</span>
-                  <span className="text-xs text-muted-foreground font-sans ml-1">{formatDuration(pattern.duration)}</span>
+                <div className="flex items-baseline gap-1.5 font-mono whitespace-nowrap">
+                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(pattern.expectedStartTime)}</span>
+                  <span className="text-xl text-muted-foreground" aria-label="til">–</span>
+                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(pattern.expectedEndTime)}</span>
+                  <span className="text-sm text-muted-foreground ml-1.5">{formatDuration(pattern.duration)}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  {recommended && (
-                    <Badge className="text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-600 text-white">
-                      <ShieldCheck className="h-3 w-3" /> Anbefalt
-                    </Badge>
-                  )}
                   {expanded
                     ? <ChevronUp className="h-4 w-4 text-muted-foreground" />
                     : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                 {isWalkOnlyPattern(pattern) ? (
-                  <span className={cn("rounded-full border px-2 py-0.5", toneCls("good"))}>Bare gange</span>
+                  <span className={cn(toneCls("good"))}>Bare gange</span>
                 ) : estimatedTimes.p80Pending || !duckStats ? (
                   <span className="text-muted-foreground inline-flex items-center gap-1">
                     <Loader2 className="h-3 w-3 animate-spin" /> Sjekker hvor ofte den holder …
@@ -3109,42 +3113,42 @@ function TripCard({
                   const p = estimatedTimes.pOnTime[certainty];
                   const tone = p >= (certainty === "high" ? 0.95 : 0.8) ? "good" : p >= MIN_ON_TIME[certainty] ? "warn" : "bad";
                   return (
-                    <span className={cn("rounded-full border px-2 py-0.5", toneCls(tone))}>
+                    <span className={toneCls(tone)}>
                       Fremme før {formatTime(new Date(deadlineMs).toISOString())} {frequencyWords(p)}
                     </span>
                   );
                 })() : arrTxt ? (
                   <span className="text-foreground/80">Fremme innen <strong className="font-mono">{arrTxt}</strong> {how}</span>
                 ) : estimatedTimes.p80BeyondPlanA || (certainty === "high" && reportArrivalMs != null) ? (
-                  <span className={cn("rounded-full border px-2 py-0.5", toneCls("bad"))}>Usikker – byttet ryker for ofte</span>
+                  <span className={cn(toneCls("bad"))}>Usikker – byttet ryker for ofte</span>
                 ) : (
                   <span className="text-muted-foreground">Vi vet ikke hvor ofte den holder – tidene er rutetider</span>
                 )}
                 {tw && estimatedTimes.pMakeAll != null && (
-                  <TipBadge className={cn("rounded-full border px-2 py-0.5", toneCls(tw.tone))} tip={transferBasisTitle(transferAnalysis.transfers)}>
+                  <TipBadge className={cn(toneCls(tw.tone), "underline decoration-dotted underline-offset-2")} tip={transferBasisTitle(transferAnalysis.transfers)}>
                     {tw.text}
                     {transferAnalysis.transfers.some((t) => t.model.basis === "marginal" || t.model.basis === "blend") && " (anslått)"}
                   </TipBadge>
                 )}
                 {estimatedTimes.pMakeAll == null && transferAnalysis.hasTransfers && gapMap && (
-                  <TipBadge className="rounded-full border border-dashed border-amber-400 px-2 py-0.5 text-amber-800 dark:text-amber-300" tip="Vi har verken målinger av byttet eller av linjen du kommer med. Regnet som om du mister det, når vi vet når neste avgang går.">
+                  <TipBadge className={missCls} tip="Vi har verken målinger av byttet eller av linjen du kommer med. Regnet som om du mister det, når vi vet når neste avgang går.">
                     Mangler data om byttet
                   </TipBadge>
                 )}
                 {estimatedTimes.missing.filter((m) => !m.startsWith("byttet")).length > 0 && (
-                  <TipBadge className="rounded-full border border-dashed border-amber-400 px-2 py-0.5 text-amber-800 dark:text-amber-300" tip="Ingen sanntidsdata for denne strekningen. Den regnes etter rutetiden fra Entur, uten forsinkelse.">
+                  <TipBadge className={missCls} tip="Ingen sanntidsdata for denne strekningen. Den regnes etter rutetiden fra Entur, uten forsinkelse.">
                     Mangler data: {estimatedTimes.missing.filter((m) => !m.startsWith("byttet")).join(", ")}
                   </TipBadge>
                 )}
                 {estimatedTimes.references.map((r) => (
                   <TipBadge
-                    key={r.name} className="rounded-full border border-dashed px-2 py-0.5 text-muted-foreground" tip={referenceSentence(r)}>
+                    key={r.name} className="text-muted-foreground underline decoration-dotted underline-offset-2" tip={referenceSentence(r)}>
                     {r.name}: tall fra {r.source.split(",")[0]}
                   </TipBadge>
                 ))}
                 {planBInfo && (!tw || tw.tone !== "good" || estimatedTimes.pMakeAll == null) && (
                   <TipBadge className={cn(
-                      "rounded-full border px-2 py-0.5",
+                      "underline decoration-dotted underline-offset-2",
                       deadlineMs != null && planBInfo.arrMs > deadlineMs ? toneCls("warn") : toneCls("good"),
                     )} tip={`Mister du byttet, går ${planBInfo.label} kl. ${formatTime(new Date(planBInfo.depMs).toISOString())} (rutetid).`}>
                     Mister du byttet: fremme ca. {formatTime(new Date(planBInfo.arrMs).toISOString())}
@@ -3197,9 +3201,8 @@ function TripCard({
                   : `Tidligst framme 4 av 5 dager av forslagene på lista: innen ${formatTime(new Date(reportArrivalMs).toISOString())}. Overgangsrisiko er regnet med.`}>
               <button type="button" className="cursor-help">
               <Badge
-                className="text-[10px] gap-1 bg-emerald-600 hover:bg-emerald-600 text-white"
+                className="text-[10px] rounded-[3px] bg-foreground hover:bg-foreground text-background uppercase tracking-[0.08em]"
               >
-                <ShieldCheck className="h-3 w-3" />
                 {safestMode === "latest" ? "Senest trygge" : "Tryggest"} · {formatTime(new Date(reportArrivalMs).toISOString())}
               </Badge>
               </button>
@@ -3293,13 +3296,16 @@ function TripCard({
         <div className="flex flex-wrap gap-1.5 mt-2">
           {pattern.legs.map((leg, i) => (
             <span key={i} className="inline-flex items-center gap-1">
-              <Badge variant="outline" className="text-xs gap-1">
-                <ModeIcon mode={leg.mode} className="h-3 w-3" />
-                {leg.line?.publicCode
-                  ? `${leg.line.publicCode}`
-                  : modeLabel(leg.mode)
-                }
-              </Badge>
+              {/* Linjenummer som på fronten av bussen: fylt merke. Gange i
+                  vanlig tekst — den har ikke noe nummer. */}
+              {leg.mode === "foot" ? (
+                <span className="text-xs text-muted-foreground">{modeLabel(leg.mode)}</span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-[3px] bg-foreground text-background px-1.5 py-0.5 text-xs font-bold leading-none">
+                  <ModeIcon mode={leg.mode} className="h-3 w-3" />
+                  {leg.line?.publicCode ? `${leg.line.publicCode}` : modeLabel(leg.mode)}
+                </span>
+              )}
               {/* Passasjertellinger (beta) — rendrer ingenting uten data */}
               {leg.mode !== "foot" && <LegCrowdBadge leg={leg} compact />}
             </span>
@@ -4623,27 +4629,26 @@ export default function TripPlanner() {
   return (
     <Layout>
       <div className="space-y-6 animate-in fade-in duration-500">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <Navigation className="h-8 w-8 text-primary" /> {simple ? "Når må jeg dra?" : "Reiseplanlegger"}
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b-2 border-foreground pb-3">
+          <div className="min-w-0">
+            <h2 className="text-[2rem] leading-none font-extrabold tracking-[-0.03em]">
+              {simple ? "Når må jeg dra?" : "Reiseplanlegger"}
             </h2>
-            <p className="text-muted-foreground mt-1">
+            <p className="text-muted-foreground mt-2 max-w-prose text-[15px]">
               {simple
-                ? "Vi sjekker hvordan avgangene faktisk har gått de siste ukene, og sier hvilken du kan stole på."
+                ? "Vi har sett hvordan hver avgang faktisk gikk de siste 30 dagene. Si når du må være fram, så sier vi når du bør gå."
                 : "Planlegg reisen din og se historiske forsinkelsesdata for hvert stopp."}
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-xs"
+          <button
+            type="button"
+            className="text-sm font-medium underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground"
             aria-pressed={!simple}
             onClick={() => setSimple(!simple)}
             title={simple ? "Vis persentiler, prosenter og alle reiseforslag" : "Tilbake til den enkle visningen"}
           >
-            {simple ? <><BarChart3 className="h-3.5 w-3.5 mr-1.5" />Vis alle tall</> : <>Enkel visning</>}
-          </Button>
+            {simple ? "Vis alle tall" : "Enkel visning"}
+          </button>
         </div>
 
         {/* Search form */}
@@ -4826,7 +4831,7 @@ export default function TripPlanner() {
                         key={opt.value}
                         onClick={() => toggleMode(opt.value)}
                         className={cn(
-                          "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                          "px-3 py-1.5 rounded-[3px] text-xs font-medium border transition-colors",
                           selectedModes.includes(opt.value)
                             ? "bg-primary text-primary-foreground border-primary"
                             : "bg-muted/50 text-muted-foreground border-border hover:bg-muted",
@@ -4999,7 +5004,7 @@ export default function TripPlanner() {
                             }
                           }}
                           className={cn(
-                            "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                            "px-3 py-1.5 rounded-[3px] text-xs font-medium border transition-colors",
                             isActive
                               ? "bg-primary text-primary-foreground border-primary"
                               : "bg-muted/50 text-muted-foreground border-border hover:bg-muted",
@@ -5068,7 +5073,7 @@ export default function TripPlanner() {
                 <button
                   key={`${from.stopRef}>${to.stopRef}`}
                   type="button"
-                  className="rounded-full border bg-card px-3 py-1.5 text-sm hover:bg-muted text-left"
+                  className="rounded-[3px] border bg-card px-3 py-1.5 text-sm hover:bg-muted text-left"
                   onClick={() => runRecentTrip(from, to)}
                 >
                   {from.stopName} <ArrowRight className="inline h-3 w-3 mx-0.5 -mt-0.5" /> {to.stopName}
@@ -5087,7 +5092,7 @@ export default function TripPlanner() {
             </div>
             <div className="flex flex-wrap gap-2">
               {recentTrips.map((t) => (
-                <div key={`${t.from.stopRef}>${t.to.stopRef}`} className="inline-flex items-stretch rounded-full border bg-card text-sm overflow-hidden">
+                <div key={`${t.from.stopRef}>${t.to.stopRef}`} className="inline-flex items-stretch rounded-[3px] border bg-card text-sm overflow-hidden">
                   <button
                     className="px-3 py-1.5 hover:bg-muted text-left"
                     title={`Søk ${t.from.stopName} → ${t.to.stopName} fra nå`}
@@ -5203,12 +5208,12 @@ export default function TripPlanner() {
                 const refs = r?.references ?? [];
                 const missing = r?.missing ?? [];
                 return (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-900 p-4 space-y-1.5">
-                    <div className="text-2xl font-bold tracking-tight text-emerald-950 dark:text-emerald-100 flex items-center gap-2">
-                      <ShieldCheck className="h-6 w-6 text-emerald-600 shrink-0" />
-                      Dra kl. {t(ans.depMs)}
+                  <div className="border-l-[6px] border-foreground bg-card pl-4 pr-3 py-3 space-y-2">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground">Dra kl.</span>
+                      <span className="font-mono text-5xl font-extrabold leading-none tracking-[-0.03em]">{t(ans.depMs)}</span>
                     </div>
-                    <p className="text-sm text-emerald-950/90 dark:text-emerald-100/90">
+                    <p className="text-[15px] leading-snug">
                       {describeTripSimple(p)}.{" "}
                       {arrivalDeadline != null
                         ? <>Da er du fremme før {t(arrivalDeadline)} {freq}.</>
@@ -5218,19 +5223,19 @@ export default function TripPlanner() {
                       {tw && !ans.viaPlanB && <> {tw.text}{tw.tone === "good" ? "." : " – det er regnet med."}</>}
                     </p>
                     {ans.viaPlanB && pb && (
-                      <p className="text-sm text-emerald-950/90 dark:text-emerald-100/90">
+                      <p className="text-[15px] leading-snug">
                         {pm == null ? "Vi har ikke data om byttet" : tw ? tw.text : "Byttet er usikkert"}
                         {pbInTime ? ". Og mister du det, er det ikke så farlig:" : ". Mister du det,"} {pb.label} går kl. {t(pb.depMs)}, og da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
                       </p>
                     )}
                     {boardingSentence(r, certainty) && (
-                      <p className="text-sm text-emerald-950/90 dark:text-emerald-100/90">
+                      <p className="text-[15px] leading-snug">
                         {boardingSentence(r, certainty)}
                       </p>
                     )}
                     {hasAir && (
-                      <p className="text-sm text-emerald-950/90 dark:text-emerald-100/90">
+                      <p className="text-[15px] leading-snug">
                         Tidene gjelder selve flyavgangen – legg til tid for innsjekking og sikkerhetskontroll.
                       </p>
                     )}
@@ -5249,7 +5254,7 @@ export default function TripPlanner() {
                       </p>
                     )}
                     {refs.length > 0 && (
-                      <p className="text-xs text-emerald-900/80 dark:text-emerald-200/80">
+                      <p className="text-xs text-muted-foreground">
                         {refs.map((x) => referenceSentence(x)).join(" ")}
                       </p>
                     )}
@@ -5258,7 +5263,7 @@ export default function TripPlanner() {
                         Mangler data om {missing.join(", ")} – {pm == null && pb ? "regnet som om du mister byttet" : "regnet etter rutetiden"}.
                       </p>
                     )}
-                    <p className="text-xs text-emerald-900/70 dark:text-emerald-200/70">
+                    <p className="text-xs text-muted-foreground border-t pt-2">
                       {arrivalDeadline != null
                         ? !tripPatterns.some((q) => new Date(q.expectedStartTime).getTime() > new Date(p.expectedStartTime).getTime())
                           ? `Senere avganger er ikke fremme før ${t(arrivalDeadline)} etter rutetiden.`
@@ -5281,7 +5286,7 @@ export default function TripPlanner() {
               }
               const best = ans.kind === "none-in-time" && ans.bestIdx != null ? tripPatterns[ans.bestIdx] : null;
               return (
-                <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 p-4 text-sm text-amber-950 dark:text-amber-100 space-y-2">
+                <div className="border-l-[6px] border-amber-500 bg-card pl-4 pr-3 py-3 text-[15px] space-y-2">
                   <p className="font-semibold">
                     {ans.kind === "none-in-time"
                       ? `Ingen av forslagene er sikre nok på å nå frem før ${t(arrivalDeadline!)}.`
@@ -5321,7 +5326,6 @@ export default function TripPlanner() {
                   title="Sorter etter når du er framme 4 av 5 dager (P80), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst."
                   className={cn("px-2.5 py-1 rounded inline-flex items-center gap-1", sortMode === "safe" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                 >
-                  <ShieldCheck className="h-3 w-3" />
                   Trygg ankomst
                 </button>
               </div>
@@ -5347,12 +5351,9 @@ export default function TripPlanner() {
             </div>
             {arrivalDeadline != null && safeVerdict && (
               <div className={cn(
-                "rounded-md border px-3 py-2 text-sm flex items-center gap-2",
-                safeVerdict.kind === "latest"
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200 dark:border-emerald-900"
-                  : "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-900",
+                "border-l-[6px] bg-card pl-3 pr-3 py-2 text-[15px] leading-snug",
+                safeVerdict.kind === "latest" ? "border-foreground" : "border-amber-500",
               )}>
-                <ShieldCheck className="h-4 w-4 shrink-0" />
                 {safeVerdict.kind === "latest" ? (
                   <span>
                     <strong>Dra senest {formatTime(new Date(safeVerdict.depMs!).toISOString())}</strong> for å være framme innen{" "}
