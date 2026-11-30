@@ -44,7 +44,7 @@ import {
   getCurrentPositionAsStop,
   getLastKnownPosition,
 } from "@/lib/stop-history";
-import {
+import { transferStopOptions, rerouteTransfer,
   type TripLeg, type TripPattern, type DuckDelayRow, type StopEntry,
   type StopSearchResult,
   type TransferSpec, type TransferGapResult, type TransferGapObservation,
@@ -656,7 +656,6 @@ function TipBadge({ className, tip, children }: { className: string; tip: React.
 
 /** Andre varianter av samme reise, slått sammen inn i dette kortet. */
 function TwinLines({ twin }: { twin: TwinInfo }) {
-  const same = twin.others.filter((o) => Math.abs(o.arrMs - twin.arrMs) < 60_000);
   const faster = twin.others.filter((o) => o.arrMs < twin.arrMs - 60_000)
     .sort((a, b) => a.arrMs - b.arrMs);
   const t = (ms: number) => formatTime(new Date(ms).toISOString());
@@ -664,13 +663,6 @@ function TwinLines({ twin }: { twin: TwinInfo }) {
     p >= 0.95 ? "nesten alltid" : p < 0.1 ? "sjelden" : `ca. ${Math.round(p * 10)} av 10 dager`;
   return (
     <>
-      {same.length > 0 && (
-        <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
-          tip={`Samme avganger. Tid til byttet: ${[{ stop: twin.stop, minMargin: twin.minMargin }, ...same]
-            .map((o) => `${o.stop} ${Math.round(o.minMargin)} min`).join(", ")}. Vi anbefaler stedet med mest tid.`}>
-          Kan også byttes på {same.map((o) => o.stop).join(" eller ")} – {twin.stop} gir mest tid
-        </TipBadge>
-      )}
       {faster.slice(0, 1).map((o) => (
         <TipBadge key={o.arrMs} className="text-muted-foreground underline decoration-dotted underline-offset-2"
           tip={`Samme første avgang, men et knappere bytte på ${o.stop} (${Math.max(0, Math.round(o.minMargin))} min). Tidene på kortet regner med den tryggere.`}>
@@ -744,8 +736,17 @@ function ShareTripButton({ pattern, p80ArrivalMs, pMakeAll }: {
 
 /** Stabil nøkkel for et reiseforslag — brukes til dedup ved paginering og som React key. */
 function patternKey(p: TripPattern): string {
+  // Byttestedet er med (2026-11-30): «Bytt på» endrer det uten å endre
+  // start/slutt, og gap-/rapportkartene er nøklet på denne.
+  let seenTransit = false;
   return `${p.expectedStartTime}|${p.expectedEndTime}|${p.legs
-    .map((l) => l.line?.id ?? l.mode)
+    .map((l) => {
+      if (l.mode === "foot") return l.mode;
+      const id = l.line?.id ?? l.mode;
+      const s = seenTransit ? `${id}@${l.fromPlace.quay?.id ?? ""}` : id;
+      seenTransit = true;
+      return s;
+    })
     .join(",")}`;
 }
 
@@ -2248,7 +2249,7 @@ function TransferAnalysisDialog({
                   <strong>avgang</strong> = når linje {info.toLine ?? "ut"} gikk.{" "}
                   <strong>Margin</strong> = hvor mye tid du hadde utover selve gangtiden
                   ({info.walkTime.toFixed(1)} min) — «Innenfor din margin?» sjekker om det var
-                  minst {transferMarginMin} min, samme grense som «Overgangsmargin»-filteret.
+                  minst {transferMarginMin} min.
                   {isActualDepartureSource(info.source) ? (
                     <> Tidene er faktisk målte for dine to avganger.</>
                   ) : (
@@ -2526,7 +2527,7 @@ function TransferFallbacks({
       <div className="border-l-2 border-amber-500/60 pl-3 pt-1 space-y-1">
         <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
           {i === 0
-            ? <>Mister du byttet ({often(missProb)}):</>
+            ? <>Mister du byttet:</>
             : <>Mister du det byttet også ({often(step.needProb)}):</>}
         </div>
         {renderPlanRow(step, `${i}`)}
@@ -3753,6 +3754,33 @@ function TripCard({
                         </Button>
                       )}
                     </div>
+                    {(() => {
+                      // «Bytt på»: bare når linjene har flere felles stopp.
+                      const bIdx = pattern.legs.findIndex((l, j) => j > legIdx && l.mode !== "foot");
+                      if (bIdx < 0) return null;
+                      const opts = transferStopOptions(leg, pattern.legs[bIdx]);
+                      const cur = opts.find((o) => o.current);
+                      if (opts.length < 2 || !cur) return null;
+                      return (
+                        <label className="ml-5 text-xs text-muted-foreground flex items-center gap-1.5">
+                          Bytt på
+                          <select
+                            className="bg-transparent text-foreground underline decoration-dotted underline-offset-2 cursor-pointer max-w-[16rem]"
+                            value={cur.stopPlaceId}
+                            onChange={(e) => {
+                              const o = opts.find((x) => x.stopPlaceId === e.target.value);
+                              if (o) onPatternChange(rerouteTransfer(pattern, legIdx, bIdx, o));
+                            }}
+                          >
+                            {opts.map((o) => (
+                              <option key={o.stopPlaceId} value={o.stopPlaceId}>
+                                {formatStopName(o.name)} – {Math.round(o.marginMin)} min
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })()}
                     {transferInfo.broken && (
                       <div className="ml-5 text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5 font-medium">
                         <AlertTriangle className="h-3.5 w-3.5" />
@@ -4072,8 +4100,9 @@ export default function TripPlanner() {
   // - transferMarginMin: extra buffer the user wants on top of pure walk time (e.g. 5 min)
   // - sprintSpeedKmh: pace used when running the "spurt" scenario; defaults to walk speed
   //   so that a sprint = walking at the chosen pace + 30 sec margin, until user overrides.
-  const [transferMarginMin, setTransferMarginState] = useState(() => readNumPref("sentur_byttemargin", 5, 0, 15));
-  const setTransferMarginMin = (v: number) => { setTransferMarginState(v); writePref("sentur_byttemargin", String(v)); };
+  // Fast 5 min: «Ekstra tid ved bytte» som innstilling ble fjernet 2026-11-30
+  // (forvirrende, påvirket bare «med 5 min margin»-tallet i full visning).
+  const transferMarginMin = 5;
   const [sprintSpeedKmh, setSprintSpeedState] = useState<number | null>(() => readNumPref("sentur_spurt", 12, 2, 20));
   const setSprintSpeedKmh = (v: number) => { setSprintSpeedState(v); writePref("sentur_spurt", String(v)); };
 
@@ -4693,6 +4722,9 @@ export default function TripPlanner() {
     if (!destinationLocation) return;
     const todo = tripPatterns.filter((p) => {
       const k = patternKey(p);
+      // Sammenslåtte varianter (skjult, ikke med i anbefalingen) trenger ingen
+      // reserve — sparte 2–4 Entur-kall per søk på T-bane-strekninger.
+      if (mergedAway.has(k)) return false;
       return needsPlanB(p, p80Reports.get(k)) && !planBRef.current.has(k) && !planBInFlight.current.has(k);
     });
     if (todo.length === 0) return;
@@ -4817,7 +4849,7 @@ export default function TripPlanner() {
       // det samme, og ellers ville forslaget stått og ventet for alltid.
       setPlanB((prev) => new Map(prev).set(k, worst));
     });
-  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh]);
+  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway]);
 
   // Ett-trykks-søk fra «Siste reiser»: sett stopp, tid = nå, avgang — og søk
   // på neste tick (samme triks som URL-gjenopprettingen over: setState er
@@ -4901,7 +4933,6 @@ export default function TripPlanner() {
             }}
             walkSpeedKmh={walkSpeedKmh} setWalkSpeedKmh={setWalkSpeedKmh}
             sprintSpeedKmh={sprintSpeedKmh ?? walkSpeedKmh} setSprintSpeedKmh={setSprintSpeedKmh}
-            transferMarginMin={transferMarginMin} setTransferMarginMin={setTransferMarginMin}
             wheelchair={wheelchairAccessible} setWheelchair={setWheelchairAccessible}
             hasResults={tripPatterns.length > 0}
             onClose={() => setShowSettings(false)}
@@ -5404,13 +5435,7 @@ export default function TripPlanner() {
                     </div>
                     <p className="text-[15px] leading-snug">
                       {describeTripSimple(p)}.{" "}
-                      {(() => {
-                        // Bare stedet — den raskere varianten står på kortet.
-                        const same = twinInfo.get(patternKey(p))?.others.filter((o) => Math.abs(o.arrMs - twinInfo.get(patternKey(p))!.arrMs) < 60_000) ?? [];
-                        return same.length > 0
-                          ? <>Du kan også bytte på {same.map((o) => o.stop).join(" eller ")}, men {twinInfo.get(patternKey(p))!.stop} gir mest tid. </>
-                          : null;
-                      })()}
+
                       {arrivalDeadline != null
                         ? <>Da er du fremme før {t(arrivalDeadline)} {freq}.</>
                         : ans.arrMs != null

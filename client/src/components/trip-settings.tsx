@@ -68,7 +68,6 @@ export function TripSettings(props: {
   risky: boolean; setRisky: (on: boolean) => void;
   walkSpeedKmh: number; setWalkSpeedKmh: (v: number) => void;
   sprintSpeedKmh: number; setSprintSpeedKmh: (v: number) => void;
-  transferMarginMin: number; setTransferMarginMin: (v: number) => void;
   wheelchair: boolean; setWheelchair: (on: boolean) => void;
   hasResults: boolean;
   onClose: () => void;
@@ -107,9 +106,6 @@ export function TripSettings(props: {
         <Speed label="Når du må løpe" value={p.sprintSpeedKmh} min={Math.ceil(p.walkSpeedKmh)} max={20} step={0.5} unit="km/t"
           onChange={p.setSprintSpeedKmh}
           help="Farten i «spurt»-tallet i full visning: hvor ofte du rekker byttet hvis du løper." />
-        <Speed label="Ekstra tid ved bytte" value={p.transferMarginMin} min={0} max={15} step={1} unit="min"
-          onChange={p.setTransferMarginMin}
-          help="Hvor mye tid du vil ha utover ren gangtid når du bytter. Påvirker bare tallet «med N min margin» i full visning — ikke hvilke reiser du får." />
         <Choice
           label="Universell utforming"
           value={p.wheelchair ? "on" : "off"}

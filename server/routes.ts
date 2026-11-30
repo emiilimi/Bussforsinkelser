@@ -963,7 +963,7 @@ export async function registerRoutes(
               serviceJourney {
                 id
                 passingTimes {
-                  quay { id }
+                  quay { id name stopPlace { id } }
                   departure { time dayOffset }
                   arrival { time dayOffset }
                 }

@@ -173,7 +173,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
             serviceJourney {
               id
               passingTimes {
-                quay { id }
+                quay { id name stopPlace { id } }
                 departure { time dayOffset }
                 arrival { time dayOffset }
               }

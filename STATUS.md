@@ -5,6 +5,30 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (4): «Bytt på»-valg, færre plan B-kall
+
+**«Bytt på»** (overgangsraden i det utvidede kortet): en diskret nedtrekksliste
+over stoppestedene BEGGE linjene stopper på — A etter påstigning, B før
+avstigning, rutetids-byttetid ≥ 0 (`transferStopOptions` i `trip-shared.ts`).
+Vises bare når det finnes mer enn ett. Valget bygger forslaget om
+(`rerouteTransfer`: A går av der, B tas derfra, gangen mellom faller bort,
+sanntidsavviket beholdes, kartgeometrien nulles) og byttesannsynligheten regnes
+på nytt. Kringsjå → Mortensrud: Majorstuen, Nationaltheatret, Stortinget,
+Jernbanetorget, Grønland, Tøyen (alle 9 min etter rutetid). Krever
+`quay { id name stopPlace { id } }` i `passingTimes` (begge proxyene) —
+eldre cache-svar uten feltene gir bare ingen liste.
+`patternKey` har nå med byttestedet (påstigningsquay for legg 2+), ellers ga
+et nytt byttested gammel byttestatistikk.
+
+Fjernet: «Kan også byttes på …»-merket (lite relevant for T-banen),
+«Ekstra tid ved bytte» i Innstillinger (forvirrende; fast 5 min), og
+«(ca. 3 av 10 dager)» på «Mister du byttet» (følger av linja over).
+
+**API-kall**: sammenslåtte (skjulte) varianter henter ikke lenger plan B.
+Målt i nettleseren: Kringsjå → Mortensrud 4 kall; Lyderhornsveien → Øvsttun
+10 (få varianter der — plan B er 7 av dem). **Neste**: plan B bare for kort som
+kan bli anbefalt; resten når «Vis N andre» åpnes.
+
 ## Endringslogg — 2026-11-30 (3): Innstillinger, like kort slått sammen, plan-treet i ord
 
 **Innstillinger** (lenke ved «Vis alle tall», `components/trip-settings.tsx`):

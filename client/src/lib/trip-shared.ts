@@ -44,7 +44,8 @@ export type TripLeg = {
   serviceJourney: {
     id: string;
     passingTimes: Array<{
-      quay: { id: string } | null;
+      /** name/stopPlace: med fra 2026-11-30 (cache-svar før det mangler dem). */
+      quay: { id: string; name?: string | null; stopPlace?: { id: string } | null } | null;
       departure: { time: string; dayOffset: number | null } | null;
       arrival: { time: string; dayOffset: number | null } | null;
     }>;
@@ -162,6 +163,112 @@ function legPassingRange(leg: TripLeg): { pts: PassingTime[]; from: number; to: 
   if (to < 0) to = nearest(toQ, isoLocalMin(leg.aimedEndTime ?? leg.expectedEndTime), "arrival");
   if (to < 0) return null;
   return { pts, from, to };
+}
+
+/**
+ * «Bytt på»-valget (2026-11-30): stoppestedene der du kan bytte fra legg A til
+ * legg B — der A stopper ETTER påstigning og B stopper FØR avstigning, med
+ * rutetids-byttetid ≥ 0. T-bane 5 → 3 kan byttes på Majorstuen,
+ * Nationaltheatret, Stortinget, Jernbanetorget, Grønland, Tøyen …
+ * Første passering for A og siste før avstigning for B (ringlinjer passerer
+ * samme stopp to ganger — se legPassingRange).
+ */
+export type TransferStopOption = {
+  stopPlaceId: string;
+  name: string;
+  /** Indekser i A- og B-leggets passingTimes. */
+  aIdx: number;
+  bIdx: number;
+  /** Rutetid: B går minus A kommer (min). Gang mellom plattformene er ikke trukket fra. */
+  marginMin: number;
+  current: boolean;
+};
+
+const absMin = (t: TimeOfDay | null | undefined): number | null => {
+  const m = todMin(t);
+  return m == null ? null : m + 1440 * (t?.dayOffset ?? 0);
+};
+
+export function transferStopOptions(a: TripLeg, b: TripLeg): TransferStopOption[] {
+  const ra = legPassingRange(a);
+  const rb = legPassingRange(b);
+  if (!ra || !rb) return [];
+  const sp = (p: PassingTime) => p.quay?.stopPlace?.id ?? null;
+  const currentSp = sp(rb.pts[rb.from]);
+  if (!currentSp) return []; // eldre cache-svar uten stoppested
+  const aFirst = new Map<string, number>();
+  for (let i = ra.from + 1; i < ra.pts.length; i++) {
+    const k = sp(ra.pts[i]);
+    if (k && !aFirst.has(k)) aFirst.set(k, i);
+  }
+  const bLast = new Map<string, number>();
+  for (let i = 0; i < rb.to; i++) {
+    const k = sp(rb.pts[i]);
+    if (k) bLast.set(k, i);
+  }
+  const out: TransferStopOption[] = [];
+  aFirst.forEach((ai, k) => {
+    const bi = bLast.get(k);
+    if (bi == null) return;
+    const pa = ra.pts[ai];
+    const pb = rb.pts[bi];
+    const arr = absMin(pa.arrival ?? pa.departure);
+    const dep = absMin(pb.departure ?? pb.arrival);
+    if (arr == null || dep == null || dep - arr < 0) return;
+    out.push({
+      stopPlaceId: k, name: pa.quay?.name ?? pb.quay?.name ?? k,
+      aIdx: ai, bIdx: bi, marginMin: dep - arr, current: k === currentSp,
+    });
+  });
+  return out.sort((x, y) => x.aIdx - y.aIdx);
+}
+
+/** Samme reise, men byttet flyttet til `opt`: A går av der, B tas derfra.
+ *  Gangen mellom (samme stoppested) faller bort. Sanntidsavviket på hvert legg
+ *  beholdes. Geometrien (pointsOnLink) gjelder ikke lenger og nulles. */
+export function rerouteTransfer(pattern: TripPattern, aLegIdx: number, bLegIdx: number, opt: TransferStopOption): TripPattern {
+  const a = pattern.legs[aLegIdx];
+  const b = pattern.legs[bLegIdx];
+  const ra = legPassingRange(a);
+  const rb = legPassingRange(b);
+  if (!ra || !rb) return pattern;
+  const isoOf = (leg: TripLeg, td: TimeOfDay | null): string | null => {
+    if (!td?.time) return null;
+    const [h, m, sec] = td.time.split(":").map(Number);
+    const d = new Date(`${leg.expectedStartTime.slice(0, 10)}T00:00:00`);
+    d.setDate(d.getDate() + (td.dayOffset ?? 0));
+    d.setHours(h, m, sec || 0, 0);
+    return d.toISOString();
+  };
+  const pa = ra.pts[opt.aIdx];
+  const pb = rb.pts[opt.bIdx];
+  const aEnd = isoOf(a, pa.arrival ?? pa.departure);
+  const bStart = isoOf(b, pb.departure ?? pb.arrival);
+  if (!aEnd || !bStart) return pattern;
+  const off = (exp?: string, aimed?: string) => (exp && aimed ? new Date(exp).getTime() - new Date(aimed).getTime() : 0);
+  const aExpEnd = new Date(new Date(aEnd).getTime() + off(a.expectedEndTime, a.aimedEndTime)).toISOString();
+  const bExpStart = new Date(new Date(bStart).getTime() + off(b.expectedStartTime, b.aimedStartTime)).toISOString();
+  const quay = (p: PassingTime) => ({ id: p.quay!.id, name: p.quay?.name ?? "" });
+  const secs = (x: string, y: string) => (new Date(y).getTime() - new Date(x).getTime()) / 1000;
+  const newA: TripLeg = {
+    ...a,
+    toPlace: { name: pa.quay?.name ?? opt.name, quay: quay(pa) },
+    aimedEndTime: aEnd,
+    expectedEndTime: aExpEnd,
+    intermediateQuays: ra.pts.slice(ra.from + 1, opt.aIdx).filter((p) => p.quay).map(quay),
+    pointsOnLink: null,
+    duration: secs(a.expectedStartTime, aExpEnd),
+  };
+  const newB: TripLeg = {
+    ...b,
+    fromPlace: { name: pb.quay?.name ?? opt.name, quay: quay(pb) },
+    aimedStartTime: bStart,
+    expectedStartTime: bExpStart,
+    intermediateQuays: rb.pts.slice(opt.bIdx + 1, rb.to).filter((p) => p.quay).map(quay),
+    pointsOnLink: null,
+    duration: secs(bExpStart, b.expectedEndTime),
+  };
+  return { ...pattern, legs: [...pattern.legs.slice(0, aLegIdx), newA, newB, ...pattern.legs.slice(bLegIdx + 1)] };
 }
 
 /** Rutetiden på leggets påstignings- (departure) eller avstigningsplattform
