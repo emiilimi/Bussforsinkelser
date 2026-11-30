@@ -699,6 +699,16 @@ function dedupePatterns(patterns: TripPattern[]): TripPattern[] {
  */
 const EXTRA_TRANSFER_SLACKS = [300, 600];
 
+/**
+ * Overgangstiden vi ber Entur om når brukeren ikke har valgt selv: 0, ikke
+ * Enturs egne 2 min (2026-11-30). Vi vil se de knappe byttene også — vår
+ * modell regner ut hvor ofte de faktisk går (historiske overgangs-gap +
+ * gangtid) og sorterer bort dem som sjelden holder. Med 2 min forsvant
+ * bytter som går nesten hver dag fordi bussen pleier å vente eller den andre
+ * er sen. Ekstra-søkene over (5 og 10 min) kjører fortsatt i standardmodus.
+ */
+const DEFAULT_TRANSFER_SLACK = 0;
+
 /** Minutter til overs ved hvert bytte (rutetid, etter gange). */
 function transferMarginsMin(p: TripPattern): number[] {
   const out: number[] = [];
@@ -4386,7 +4396,7 @@ export default function TripPlanner() {
         : [];
       const tripRes = await apiRequest("POST", "/api/trip", {
         ...tripBody,
-        transferSlack: userSlack,
+        transferSlack: userSlack ?? DEFAULT_TRANSFER_SLACK,
         numTripPatterns: 12, // hoytt tall -> Entur beregner dynamisk searchWindow riktig
         // Ved paginering overstyrer cursoren dateTime/searchWindow hos Entur
         pageCursor: opts?.cursor,
@@ -4937,7 +4947,9 @@ export default function TripPlanner() {
                         Minste byttetid <strong>Entur</strong> godtar når de setter sammen
                         reiseforslag. Sendes til Journey Planner API-et og endrer{" "}
                         <strong>hvilke reiser du får opp</strong> — høyere verdi gir færre, men
-                        romsligere overganger. Lav/negativ verdi gir også de knappe byttene.
+                        romsligere overganger. Standard er 0: da får vi også de knappe byttene,
+                        og vår egen modell regner ut hvor ofte de holder og sorterer bort de
+                        som sjelden gjør det.
                       </InfoTip>
                     </Label>
                     <Select value={transferSlack} onValueChange={setTransferSlack}>
@@ -4945,11 +4957,10 @@ export default function TripPlanner() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="default">Standard (2 min)</SelectItem>
-                        <SelectItem value="-60">-1 min (sprinter)</SelectItem>
-                        <SelectItem value="0">0 sek</SelectItem>
+                        <SelectItem value="default">Standard (0 min)</SelectItem>
                         <SelectItem value="30">30 sek</SelectItem>
                         <SelectItem value="60">1 min</SelectItem>
+                        <SelectItem value="120">2 min (Enturs standard)</SelectItem>
                         <SelectItem value="180">3 min</SelectItem>
                         <SelectItem value="300">5 min (trygt)</SelectItem>
                         <SelectItem value="600">10 min (ekstra trygt)</SelectItem>

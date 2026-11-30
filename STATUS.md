@@ -3,7 +3,22 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-11-29
+**Sist oppdatert**: 2026-11-30
+
+## Endringslogg — 2026-11-30: overgangstid 0 som standard (`feat/reise-modell`)
+
+Hovedsøket ber nå Entur om `transferSlack: 0` (`DEFAULT_TRANSFER_SLACK` i
+`trip-planner.tsx`) i stedet for Enturs egne 120 s. Emilies begrunnelse: vår
+modell regner ut hvor ofte et bytte faktisk holder (historiske overgangs-gap
++ gangtid + overgangsmargin) og sorterer bort de usannsynlige — da bør vi
+ikke la Entur kaste de knappe byttene før vi får sett dem. Ekstra-søkene på
+5 og 10 min (`EXTRA_TRANSFER_SLACKS`) kjører fortsatt når brukeren ikke har
+valgt selv. Verifisert: hovedsøk 0, ekstra-søk 300/600, alle 200 OK;
+`test-live.ts` 13/13.
+
+Valget «-1 min (sprinter)» er fjernet: proxyen (`functions/api/trip.ts`)
+klemmer `transferSlack` til [0, 3600], så det har alltid gitt 0. «0 sek» er
+nå standardvalget; «2 min (Enturs standard)» er lagt til.
 
 ## Endringslogg — 2026-11-29: nytt visuelt uttrykk i reiseplanleggeren (`feat/reise-modell`)
 
