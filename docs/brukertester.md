@@ -109,6 +109,16 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   blir oftere for sene (oslo-008 0,90 → 0,74, stavanger-002 0,95 → 0,89) —
   straffen bytter da «fremme i tide» mot «slipper å stole på plan B». Fast
   10 min: 5 endret; 15 min: 10. Venter på Emilie.
+  **Runde 2 (30.11)**: «i tide» i avspillingen REGNER MED plan B (det som
+  faktisk kom først fra samme plattform, også annen linje); straffen kommer i
+  tillegg for ulempen ved å måtte stole på den. Med vern (straffen får aldri
+  velge et forslag som er oftere for sent enn det den ellers ville valgt):
+  20 % → 3 endret, alle like/bedre i tide (0,97 → 1,00), avreise snitt 5,7
+  min tidligere, ryker 50 % → 0 %; 25 % → 4 endret, samme mønster. Bruk
+  reisens typiske tid (median av forslagene), ikke forslagets egen — det
+  risikable forslaget er ofte det korteste og ville fått minst straff.
+  Kristiansand → Arendal (~85 min, ryker 8/10): 20 % gir ~14 min straff mot
+  15 min senere avreise → snur akkurat ikke; 25 % snur. Forslag: 20 % + vern.
 - **I. Forslag der det viktigste legget mangler data.** Trondheim S →
   Værnes (51): bytte-varianten med flybussen regnet etter rutetiden
   anbefales, mens samme flybuss direkte ikke kan anbefales. Alternativer:
@@ -119,6 +129,17 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   reisen går foran. Uten det anbefalte Trondheim S → Værnes (fremme 18:30)
   flybussen 17:32 «vi vet ikke hvor ofte» foran buss 70 17:17 som holder
   nesten alltid, fordi rutetid alltid ser presis ut.
+  **Utredet 30.11 (vekting etter tidsgevinst)**: målt på 3 500 forslag MED
+  data hvor ofte rutetiden holder, etter slakk til fristen: <1 min 14 %,
+  1–3 min 28 %, 3–5 49 %, 5–8 69 %, 8–12 83 %, 12–20 93 %, 20–40 98 %.
+  Maskeringstest (hvert forslag later etter tur som om det manglet data):
+  ren (b) velger det i 21 % av tilfellene og det holder da bare 0,55. Forslag:
+  laget som nå, MEN et forslag uten data kan likevel vinne når rutetiden gir
+  ≥ 12 min slakk (holder ~9 av 10 i snitt) OG det går minst 20 % av
+  reisetiden senere enn beste forslag med data. I testen: velges i 1 %,
+  holder da 0,87, gir snitt 14,6 min senere avreise; totalen nesten uendret
+  (0,962 → 0,961). Samme 20 % som i H. Værnes-eksempelet ville da snudd
+  (17:32 flybuss, ~18 min slakk, 15 min senere). Venter på Emilie.
 - ~~**B. Overgangsfilene i produksjon** er fra 23.11.~~ ✅ Nattjobben ble
   kjørt 28.–29.11; produksjonen har data til 27.11 (renset for Skyss'
   ekko-avganger, SJ Norge med). `TRANSFER_MAX_LAG_DAYS` er hevet til 5.
