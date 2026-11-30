@@ -180,7 +180,8 @@ function makeRateLimiter(opts: { windowMs: number; max: number; name: string }) 
       const retryAfter = Math.ceil((list[0]! + opts.windowMs - now) / 1000);
       res.setHeader("Retry-After", String(Math.max(1, retryAfter)));
       return res.status(429).json({
-        error: "For mange forespørsler — prøv igjen om litt.",
+        error: "For mye pågang akkurat nå. Prøv igjen om et minutt.",
+        busy: true,
       });
     }
     list.push(now);
@@ -995,6 +996,9 @@ export async function registerRoutes(
       if (!response.ok) {
         const text = await response.text();
         console.error("[trip] Entur HTTP error:", response.status, text.slice(0, 500));
+        if (response.status === 429) {
+          return res.status(429).json({ error: "For mye pågang akkurat nå. Prøv igjen om et minutt.", busy: true });
+        }
         return res.status(502).json({ error: "Reisetjenesten er ikke tilgjengelig akkurat nå." });
       }
 

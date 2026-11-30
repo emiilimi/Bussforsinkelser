@@ -5,6 +5,30 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (5): 1 min margin i overgangsanalysen, «for mye pågang»
+
+**Fast margin 5 → 1 min** (`transferMarginMin`, Emilie): brukes bare i
+overgangsanalysen, der de faktiske ankomstene vises dag for dag. Kolonnen
+heter nå «Rakk byttet?» (≥ 1 min utover gangen), ikke «Innenfor din
+margin?» — det finnes ingen innstilling for den lenger. Reservekjeden i
+plan-treet brukte `gange + transferMarginMin` (5 min) for å anslå om du rekker
+neste bytte; nå `gange + 2`, som hovedplanens «Rekker du byttet».
+
+**«For mye pågang akkurat nå. Prøv igjen om et minutt.»** når Entur svarer
+429 (kvoten er per `ET-Client-Name`, altså delt av ALLE brukerne våre) eller
+vår egen grense per IP slår inn. Før: «502: {"error":…}» rått på skjermen.
+`tripErrorText()` i `trip-planner.tsx`; proxyene sender 429 videre.
+
+**Mobil-last målt** (Kringsjå → Mortensrud, kald): 27 overgangsfiler à
+200–900 KB = 12 MB JSON, ~3,5 MB over nett (brotli). Hele fila parses for å
+finne noen få plattformer. Det er det tyngste på /reise nå, ikke DuckDB.
+
+**Notert til senere — kalibreringsrapport («Holder løftet?»)**: Emilie vil ha
+den, med flere reiser enn de 29 i `replay_corpus.json` (per by og
+transportmiddel). Når vi sier «fremme innen 10:58 fire av fem dager», skal
+det stemme ~80 % av dagene i etterkant. Startes når det passer hvis ingen
+andre oppgaver kommer.
+
 ## Endringslogg — 2026-11-30 (4): «Bytt på»-valg, færre plan B-kall
 
 **«Bytt på»** (overgangsraden i det utvidede kortet): en diskret nedtrekksliste

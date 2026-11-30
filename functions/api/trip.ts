@@ -192,6 +192,10 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     if (!response.ok) {
       const text = await response.text();
       console.error("[trip] Entur HTTP error:", response.status, text.slice(0, 500));
+      // Enturs kvote for klientnavnet er brukt opp (alle brukere deler den).
+      if (response.status === 429) {
+        return json({ error: "For mye pågang akkurat nå. Prøv igjen om et minutt.", busy: true }, { status: 429 });
+      }
       return json({ error: "Reisetjenesten er ikke tilgjengelig akkurat nå." }, { status: 502 });
     }
 

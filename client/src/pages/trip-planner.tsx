@@ -735,6 +735,23 @@ function ShareTripButton({ pattern, p80ArrivalMs, pMakeAll }: {
 }
 
 /** Stabil nøkkel for et reiseforslag — brukes til dedup ved paginering og som React key. */
+/**
+ * Feilen fra søket i klartekst. apiRequest kaster «429: {"error": …}»; vis
+ * bare meldingen. 429 = Enturs kvote (delt av alle brukere) eller vår egen
+ * grense per IP — begge betyr «for mye pågang», ikke at noe er galt.
+ */
+function tripErrorText(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  const m = /^(\d{3}): ([\s\S]*)$/.exec(msg);
+  if (!m) return msg;
+  if (m[1] === "429") return "For mye pågang akkurat nå. Prøv igjen om et minutt.";
+  try {
+    const body = JSON.parse(m[2]);
+    if (typeof body?.error === "string") return body.error;
+  } catch { /* ikke JSON */ }
+  return "Reisetjenesten er ikke tilgjengelig akkurat nå.";
+}
+
 function patternKey(p: TripPattern): string {
   // Byttestedet er med (2026-11-30): «Bytt på» endrer det uten å endre
   // start/slutt, og gap-/rapportkartene er nøklet på denne.
@@ -1165,7 +1182,8 @@ function useFallbackChain(opts: {
           } catch { /* ignorér — behandles som manglende data */ }
           if (gaps.length > 0) {
             // Samme samlede estimat som hovedplanen (se shrunkProb)
-            const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + transferMarginMin);
+            // +2 min som hovedplanens «Rekker du byttet» (probs.default)
+            const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + 2);
             makeProb *= Math.max(0, p);
             daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
           }
@@ -2103,8 +2121,8 @@ function TransferAnalysisDialog({
               </span>
 
               {([
-                ["Med 2 min margin:", "default"],
                 [`Med ${transferMarginMin} min margin:`, "user"],
+                ["Med 2 min margin:", "default"],
                 [`Spurt (${sprintSpeedKmh.toFixed(1)} km/t + ${SPRINT_MARGIN_SEC} sek):`, "sprint"],
               ] as const).map(([label, key]) => (
                 <Fragment key={key}>
@@ -2202,9 +2220,9 @@ function TransferAnalysisDialog({
                           </span>
                         </th>
                         <th className="py-1 px-2 font-medium text-right whitespace-nowrap">
-                          Innenfor
+                          Rakk
                           <span className="block font-normal text-[10px] text-muted-foreground/70">
-                            din margin?
+                            byttet?
                           </span>
                         </th>
                       </tr>
@@ -2213,7 +2231,7 @@ function TransferAnalysisDialog({
                       {rows.map((o) => {
                         // Margin = gap utover ren gangtid — samme størrelse som
                         // "Overgangsmargin"-filteret lenger oppe, så tallene er
-                        // direkte sammenlignbare. made = margin >= din valgte margin.
+                        // direkte sammenlignbare. made = minst transferMarginMin (1 min).
                         const margin = o.gap - info.walkTime;
                         const made = margin >= transferMarginMin;
                         return (
@@ -2248,8 +2266,8 @@ function TransferAnalysisDialog({
                   <strong> Ankomst</strong> = når linje {info.fromLine ?? "inn"} kom fram,{" "}
                   <strong>avgang</strong> = når linje {info.toLine ?? "ut"} gikk.{" "}
                   <strong>Margin</strong> = hvor mye tid du hadde utover selve gangtiden
-                  ({info.walkTime.toFixed(1)} min) — «Innenfor din margin?» sjekker om det var
-                  minst {transferMarginMin} min.
+                  ({info.walkTime.toFixed(1)} min) — «Rakk byttet?» krever minst{" "}
+                  {transferMarginMin} min.
                   {isActualDepartureSource(info.source) ? (
                     <> Tidene er faktisk målte for dine to avganger.</>
                   ) : (
@@ -4100,9 +4118,10 @@ export default function TripPlanner() {
   // - transferMarginMin: extra buffer the user wants on top of pure walk time (e.g. 5 min)
   // - sprintSpeedKmh: pace used when running the "spurt" scenario; defaults to walk speed
   //   so that a sprint = walking at the chosen pace + 30 sec margin, until user overrides.
-  // Fast 5 min: «Ekstra tid ved bytte» som innstilling ble fjernet 2026-11-30
-  // (forvirrende, påvirket bare «med 5 min margin»-tallet i full visning).
-  const transferMarginMin = 5;
+  // Fast 1 min (2026-11-30): «Ekstra tid ved bytte» som innstilling ble
+  // fjernet (forvirrende). Brukes bare i overgangsanalysen, der de faktiske
+  // ankomstene vises dag for dag: «rakk du byttet?» = minst 1 min utover gangen.
+  const transferMarginMin = 1;
   const [sprintSpeedKmh, setSprintSpeedState] = useState<number | null>(() => readNumPref("sentur_spurt", 12, 2, 20));
   const setSprintSpeedKmh = (v: number) => { setSprintSpeedState(v); writePref("sentur_spurt", String(v)); };
 
@@ -5258,7 +5277,7 @@ export default function TripPlanner() {
             {tripMutation.isError && (
               <p className="text-destructive text-sm flex items-center gap-1">
                 <AlertTriangle className="h-4 w-4" />
-                {(tripMutation.error as Error).message}
+                {tripErrorText(tripMutation.error)}
               </p>
             )}
           </CardContent>
