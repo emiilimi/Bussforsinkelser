@@ -54,3 +54,6 @@ data/triplab/
 
 # Mellomresultater fra analyser (pipeline/analysis/), store og gjenskapbare
 data/analysis/
+
+# Løfteloggen (pipeline/promises): loggede løfter og etterkontroll
+data/promises/

@@ -192,7 +192,7 @@ class Observed:
     """Faktiske tider per dato for de (linje, stopp)-parene forslagene bruker."""
 
     def __init__(self, parquet_dir: str, pairs: set[tuple[str, str]], day_type: str,
-                 any_line: bool = ANY_LINE_PLAN_B):
+                 any_line: bool = ANY_LINE_PLAN_B, only_dates: set[str] | None = None):
         files = sorted(glob.glob(os.path.join(parquet_dir, "*-by-stop.parquet")))
         if not files:
             sys.exit(f"Fant ingen *-by-stop.parquet i {parquet_dir}")
@@ -208,7 +208,8 @@ class Observed:
         where = f"WHERE day_type = ? AND stop_ref IN (SELECT unnest(?)) {line_filter}"
         dates = [r[0] for r in con.execute(
             f"SELECT DISTINCT date FROM read_parquet({files!r}) {where} ORDER BY 1", params).fetchall()]
-        self.dates = dates[-DAYS:]
+        # only_dates: spill av bestemte dager (løfteloggen sjekker dagen løftet gjaldt).
+        self.dates = [d for d in dates if d in only_dates] if only_dates is not None else dates[-DAYS:]
         keep = set(self.dates)
         # Radene leses i biter: fetchall() + ordbøkene samtidig ga MemoryError på
         # hverdagene med alle linjer ved stoppene (2026-11-24, ~5 GB ledig).
@@ -217,7 +218,7 @@ class Observed:
                    delay_arrival_min, delay_departure_min
             FROM read_parquet({files!r})
             {where} AND date >= ?
-        """, params + [self.dates[0] if self.dates else ""])
+        """, params + [self.dates[0] if self.dates else "9999"])  # ingen dager → ingen rader
         # (dato, linje, stopp) -> liste av (planlagt avgang, faktisk avgang, sj)
         self.deps: dict[tuple, list] = defaultdict(list)
         # (dato, sj, stopp) -> faktiske ankomster, sortert. En LISTE fordi samme sj kan

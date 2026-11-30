@@ -4455,9 +4455,33 @@ export default function TripPlanner() {
   useEffect(() => {
     if (!simpleAnswer || simpleAnswer.kind === "pending") return;
     const hhmm = (iso: string) => formatTime(iso);
+    // Leggene trengs av løfteloggen (pipeline/promises/): den spiller av akkurat
+    // denne reisen på dagen den gjaldt, i etterkant.
+    const legsOf = (p: TripPattern) => p.legs.map((l) => ({
+      mode: l.mode, line: l.line?.id ?? null, code: l.line?.publicCode ?? null,
+      from: l.fromPlace.quay?.id ?? null, to: l.toPlace.quay?.id ?? null,
+      aimedStart: l.aimedStartTime ?? null, aimedEnd: l.aimedEndTime ?? null,
+      expectedStart: l.expectedStartTime, expectedEnd: l.expectedEndTime,
+      realtime: l.realtime ?? null, sj: l.serviceJourney?.id ?? null,
+    }));
+    const pickR = simpleAnswer.kind === "pick" ? p80Reports.get(patternKey(tripPatterns[simpleAnswer.idx])) : null;
     (window as unknown as { __reiseDebug?: unknown }).__reiseDebug = {
       url: window.location.search,
       certainty,
+      kind: simpleAnswer.kind,
+      deadline: arrivalDeadline != null ? new Date(arrivalDeadline).toISOString() : null,
+      // Det kortet faktisk lover: fremme i tide-sjansen og ankomsttiden som vises.
+      promise: pickR ? {
+        pOnTime: pickR.pOnTime ?? null,
+        arrival: (certainty === "high" ? pickR.p95ArrivalMs : pickR.arrivalMs) != null
+          ? new Date((certainty === "high" ? pickR.p95ArrivalMs : pickR.arrivalMs)!).toISOString() : null,
+        pMake: pickR.pMakeAll ?? null, noData: !!pickR.noData,
+        safeAlt: simpleAnswer.kind === "pick" && simpleAnswer.safeAlt ? {
+          dep: hhmm(tripPatterns[simpleAnswer.safeAlt.idx].expectedStartTime),
+          pOnTime: simpleAnswer.safeAlt.pOnTime,
+        } : null,
+      } : null,
+      pickLegs: simpleAnswer.kind === "pick" ? legsOf(tripPatterns[simpleAnswer.idx]) : null,
       depHHMM: simpleAnswer.kind === "pick" ? hhmm(tripPatterns[simpleAnswer.idx].expectedStartTime) : null,
       // «Dra kl.» etter minuttene på holdeplassen (første buss kan gå før tiden).
       leaveHHMM: simpleAnswer.kind === "pick" ? hhmm(new Date(simpleAnswer.depMs).toISOString()) : null,
@@ -4473,10 +4497,11 @@ export default function TripPlanner() {
           dep: hhmm(p.expectedStartTime), arr: hhmm(p.expectedEndTime),
           lines: p.legs.filter((l) => l.mode !== "foot").map((l) => l.line?.publicCode ?? l.mode).join(" → "),
           pOnTime: r?.pOnTime ?? null, pMake: r?.pMakeAll ?? null, missing: r?.missing ?? [],
+          noData: !!r?.noData, legs: legsOf(p),
         };
       }),
     };
-  }, [simpleAnswer, tripPatterns, p80Reports, certainty]);
+  }, [simpleAnswer, tripPatterns, p80Reports, certainty, arrivalDeadline]);
 
   // Rekkefølgen i enkel visning: anbefalt først, så etter trygg ankomst.
   const simpleOrder = useMemo(() => {
