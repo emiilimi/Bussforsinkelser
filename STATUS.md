@@ -5,6 +5,30 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (9): metodesiden får «Det vi legger til Enturs reiseplanlegger», luftkrav per nivå
+
+**Metodesiden** (`/metode#endringer`, ny seksjon 2; resten renummerert 3–6):
+17 endringer mot Enturs reiseplanlegger, hver med hva Entur gjør / hva vi
+gjør, antagelsen, sikkerhet (målt og testet / delvis målt / antagelse / valg)
+og grunnlaget. Listen er `CHANGE_GROUPS` i `pages/methodology.tsx` — HOLD DEN
+I TAKT med `lib/trip-model.ts` og `simpleAnswer` når en regel endres.
+
+**Luftkravet for forslag uten data følger «Vanlig dag»/«Viktig avtale»**:
+max(10 min, 5 %) / max(20 min, 15 %) (`NO_DATA_SLACK`). Den første
+versjonen (max(12, 10 %) for begge) var for streng på en vanlig dag (Emilie).
+Gjennomgang av de to nivåene: de var brukt konsekvent ellers (ankomsttid
+P80/P95, nedre grense for bytter, LATE_COST_MIN, MIN_ON_TIME, ord), med to
+unntak som er rettet: luftkravet, og `deadlineSafe` (om en tidligere avgang
+uten data nevnes) som hadde fast 0,775 også for «Viktig avtale» — nå 0,95.
+
+**Endestopp-analysen rettet**: «flybuss» var «endestopp på flyplass» (feil —
+Skyss 23 og Ruter 4xx er vanlige ruter), og trikk, Bybanen, T-bane, tog og 41
+båt-/fergelinjer var med fordi SIRI merker dem «bus». Nå brukes Enturs
+linjeregister (`transportMode`/`transportSubmode`), steg 2 i
+`pipeline/analysis/endestopp_typer.py`. Resultatet snudde: flybuss/ekspress/
+langdistanse er OFTERE veldig sene enn vanlige busser (9–15 % mot 5 % over
+max(12 min, 10 %)), selv om lange flybuss- og langdistanseturer oftere er tidlige.
+
 ## Endringslogg — 2026-11-30 (8): luft-kravet skalerer med reisen, slakk ved endestoppet målt
 
 **Luft-kravet for forslag uten data** er nå max(12 min, 10 % av typisk

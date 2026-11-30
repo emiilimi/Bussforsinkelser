@@ -143,8 +143,8 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   (17:32 flybuss, ~18 min slakk, 15 min senere). Venter på Emilie.
   ✅ **Lagt inn 30.11 med 10 %** (`NO_DATA_GAIN_SHARE`, Emilies valg; 12 min
   luft). Det trygge alternativet vises som kort nr. 2 og nevnes i svaret.
-  Luft-kravet ble samme kveld max(12 min, 10 % av reisetiden) — lange ruter
-  har tykkere hale i minutter (docs/endestopp-slakk.md).
+  Luft-kravet følger nå nivået: max(10 min, 5 %) på en vanlig dag, max(20 min,
+  15 %) for en viktig avtale (docs/endestopp-slakk.md).
 - ~~**B. Overgangsfilene i produksjon** er fra 23.11.~~ ✅ Nattjobben ble
   kjørt 28.–29.11; produksjonen har data til 27.11 (renset for Skyss'
   ekko-avganger, SJ Norge med). `TRANSFER_MAX_LAG_DAYS` er hevet til 5.

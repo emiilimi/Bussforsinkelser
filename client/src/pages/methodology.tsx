@@ -10,6 +10,7 @@ import {
   Clock,
   AlertTriangle,
   ExternalLink,
+  ListChecks,
 } from "lucide-react";
 
 /**
@@ -63,23 +64,29 @@ export default function Methodology() {
                 </a>
               </li>
               <li>
+                <a href="#endringer" className="text-primary hover:underline">
+                  2. Det vi legger til Enturs reiseplanlegger
+                </a>
+                <span className="text-muted-foreground"> — og hvor sikre antagelsene er</span>
+              </li>
+              <li>
                 <a href="#hvordan-beregnes" className="text-primary hover:underline">
-                  2. Hvordan beregnes tallene?
+                  3. Hvordan beregnes tallene?
                 </a>
               </li>
               <li>
                 <a href="#detaljert-metodikk" className="text-primary hover:underline">
-                  3. Detaljert metodikk
+                  4. Detaljert metodikk
                 </a>
               </li>
               <li>
                 <a href="#begrensninger" className="text-primary hover:underline">
-                  4. Begrensninger og kjente svakheter
+                  5. Begrensninger og kjente svakheter
                 </a>
               </li>
               <li>
                 <a href="#teknisk" className="text-primary hover:underline">
-                  5. Teknisk referanse
+                  6. Teknisk referanse
                 </a>
                 <span className="text-muted-foreground"> — formler, datakjede, feller</span>
               </li>
@@ -176,11 +183,44 @@ export default function Methodology() {
           </div>
         </section>
 
+        {/* === Endringer mot Entur (se CHANGE_GROUPS nederst) === */}
+        <section id="endringer" className="scroll-mt-8 space-y-4 pt-4 border-t border-border">
+          <div className="flex items-center gap-2">
+            <ListChecks className="w-5 h-5 text-primary" />
+            <h2 className="text-2xl font-bold">2. Det vi legger til Enturs reiseplanlegger</h2>
+          </div>
+          <p className="text-muted-foreground leading-relaxed">
+            Entur finner reisene: rutene, rutetidene, gangveiene, byttene og sanntiden. Det
+            endrer vi ikke. Det vi legger til, er hvor ofte reisen faktisk holder, og hvilken
+            av dem vi anbefaler. Hver endring hviler på en antagelse. Her er alle, med hvor
+            sikre vi er på dem.
+          </p>
+          <dl className="grid gap-2 sm:grid-cols-2 text-sm">
+            {CERTAINTY_ORDER.map((c) => (
+              <div key={c} className="flex flex-col gap-0.5">
+                <dt><CertaintyMark c={c} /></dt>
+                <dd className="text-muted-foreground">{CERTAINTY[c].help}</dd>
+              </div>
+            ))}
+          </dl>
+          {CHANGE_GROUPS.map((g) => (
+            <div key={g.title} className="space-y-3 pt-2">
+              <h3 className="text-lg font-semibold">{g.title}</h3>
+              {g.items.map((it) => <ChangeItem key={it.title} item={it} />)}
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            Sist gjennomgått 30. november 2026. Konstantene står i{" "}
+            <code className="text-[11px] bg-muted px-1 rounded">client/src/lib/trip-model.ts</code>, og
+            målingene bak dem er beskrevet i STATUS.md og docs/ i kildekoden.
+          </p>
+        </section>
+
         {/* === Nivå 2 === */}
         <section id="hvordan-beregnes" className="scroll-mt-8 space-y-4 pt-4 border-t border-border">
           <div className="flex items-center gap-2">
             <Calculator className="w-5 h-5 text-primary" />
-            <h2 className="text-2xl font-bold">2. Hvordan beregnes tallene?</h2>
+            <h2 className="text-2xl font-bold">3. Hvordan beregnes tallene?</h2>
           </div>
 
           <div id="persentiler" className="scroll-mt-8 space-y-3">
@@ -560,7 +600,7 @@ export default function Methodology() {
         <section id="detaljert-metodikk" className="scroll-mt-8 space-y-4 pt-4 border-t border-border">
           <div className="flex items-center gap-2">
             <Database className="w-5 h-5 text-primary" />
-            <h2 className="text-2xl font-bold">3. Detaljert metodikk</h2>
+            <h2 className="text-2xl font-bold">4. Detaljert metodikk</h2>
           </div>
 
           <div className="space-y-3">
@@ -728,7 +768,7 @@ export default function Methodology() {
         <section id="begrensninger" className="scroll-mt-8 space-y-4 pt-4 border-t border-border">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-600" />
-            <h2 className="text-2xl font-bold">4. Begrensninger og kjente svakheter</h2>
+            <h2 className="text-2xl font-bold">5. Begrensninger og kjente svakheter</h2>
           </div>
 
           <div className="space-y-3 text-sm text-muted-foreground">
@@ -786,7 +826,7 @@ export default function Methodology() {
         <section id="teknisk" className="scroll-mt-8 space-y-6 pt-4 border-t border-border">
           <div className="flex items-center gap-2">
             <Calculator className="w-5 h-5 text-primary" />
-            <h2 className="text-2xl font-bold">5. Teknisk referanse</h2>
+            <h2 className="text-2xl font-bold">6. Teknisk referanse</h2>
           </div>
           <p className="text-muted-foreground leading-relaxed">
             Alt regnestykket, uten forenkling: hver formel som brukes på tallene,
@@ -797,7 +837,7 @@ export default function Methodology() {
 
           {/* ---- 5.1 Formler ---- */}
           <div id="formler" className="scroll-mt-8 space-y-3">
-            <h3 className="text-lg font-semibold">5.1 Formelsamling</h3>
+            <h3 className="text-lg font-semibold">6.1 Formelsamling</h3>
 
             <Formula
               name="Forsinkelse"
@@ -923,9 +963,9 @@ export default function Methodology() {
             </Formula>
           </div>
 
-          {/* ---- 5.2 Hva driver hvilket tall ---- */}
+          {/* ---- 6.2 Hva driver hvilket tall ---- */}
           <div id="kobling" className="scroll-mt-8 space-y-3 pt-2">
-            <h3 className="text-lg font-semibold">5.2 Hva driver hvilket tall</h3>
+            <h3 className="text-lg font-semibold">6.2 Hva driver hvilket tall</h3>
             <p className="text-muted-foreground leading-relaxed text-sm">
               Alle spørringene kjører i nettleseren mot Parquet-filene. Én tabellrad
               per tall du ser på skjermen:
@@ -975,9 +1015,9 @@ export default function Methodology() {
             </p>
           </div>
 
-          {/* ---- 5.3 Datakjeden ---- */}
+          {/* ---- 6.3 Datakjeden ---- */}
           <div id="datakjede-teknisk" className="scroll-mt-8 space-y-3 pt-2">
-            <h3 className="text-lg font-semibold">5.3 Datakjeden, teknisk</h3>
+            <h3 className="text-lg font-semibold">6.3 Datakjeden, teknisk</h3>
             <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 px-3 py-3 text-[11px] font-mono leading-relaxed whitespace-pre">
 {`SIRI ET (sanntid, Entur)
   └─ BigQuery: realtime_siri_et_last_recorded
@@ -1003,9 +1043,9 @@ export default function Methodology() {
             </p>
           </div>
 
-          {/* ---- 5.4 Feller i datagrunnlaget ---- */}
+          {/* ---- 6.4 Feller i datagrunnlaget ---- */}
           <div id="feller" className="scroll-mt-8 space-y-3 pt-2">
-            <h3 className="text-lg font-semibold">5.4 Feller i datagrunnlaget</h3>
+            <h3 className="text-lg font-semibold">6.4 Feller i datagrunnlaget</h3>
             <p className="text-muted-foreground leading-relaxed text-sm">
               Egenskaper ved dataene som har gitt feil svar før, og som er verdt å
               kjenne til hvis du bruker de samme kildene:
@@ -1124,6 +1164,262 @@ export default function Methodology() {
     </Layout>
   );
 }
+
+// ---------------------------------------------------------------------------
+// «Det vi legger til Enturs reiseplanlegger» (2026-11-30, Emilies ønske): én
+// oversikt over hver endring, antagelsen den hviler på, og hvor sikker den er.
+// Hold den i takt med lib/trip-model.ts og simpleAnswer i trip-planner.tsx —
+// endrer du en konstant eller regel, endre teksten her.
+// ---------------------------------------------------------------------------
+
+type Certainty = "tested" | "partly" | "assumed" | "choice";
+const CERTAINTY: Record<Certainty, { label: string; help: string; dot: string }> = {
+  tested: { label: "Målt og testet", help: "Målt i dataene våre og sjekket mot hva som faktisk skjedde.", dot: "bg-foreground" },
+  partly: { label: "Delvis målt", help: "Bygger på målinger, men grunnlaget er tynt, kort eller ikke testet på alle typer reiser.", dot: "bg-foreground/50" },
+  assumed: { label: "Antagelse", help: "Rimelig og forsiktig, men ikke målt av oss.", dot: "border-2 border-foreground/70" },
+  choice: { label: "Valg", help: "En avveining (hva er det verdt å dra tidligere?), ikke noe som kan være sant eller usant.", dot: "border-2 border-dashed border-foreground/70" },
+};
+const CERTAINTY_ORDER: Certainty[] = ["tested", "partly", "assumed", "choice"];
+
+function CertaintyMark({ c }: { c: Certainty }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] whitespace-nowrap">
+      <span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${CERTAINTY[c].dot}`} />
+      {CERTAINTY[c].label}
+    </span>
+  );
+}
+
+type Change = {
+  title: string;
+  /** Hva Entur gjør, og hva vi gjør i tillegg. */
+  what: React.ReactNode;
+  /** Antagelsen endringen hviler på. */
+  assumption: React.ReactNode;
+  certainty: Certainty;
+  /** Hva sikkerheten bygger på (målinger, tester, kilder). */
+  basis: React.ReactNode;
+  href?: string;
+};
+
+function ChangeItem({ item }: { item: Change }) {
+  return (
+    <div className="border-l-2 border-foreground/25 pl-3 py-1 space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="font-semibold">{item.title}</div>
+        <CertaintyMark c={item.certainty} />
+      </div>
+      <p className="text-sm leading-relaxed">{item.what}</p>
+      <p className="text-sm text-muted-foreground leading-relaxed">
+        <span className="font-medium text-foreground">Antar: </span>{item.assumption}
+      </p>
+      <p className="text-sm text-muted-foreground leading-relaxed">
+        <span className="font-medium text-foreground">Grunnlag: </span>{item.basis}
+        {item.href && <> <a href={item.href} className="text-primary hover:underline whitespace-nowrap">Les mer →</a></>}
+      </p>
+    </div>
+  );
+}
+
+const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
+  {
+    title: "Hvor ofte avgangen holder",
+    items: [
+      {
+        title: "Historikk for akkurat din avgang",
+        what: <>Entur viser rutetid og, nær avgang, en sanntidsprognose. Vi legger til hvordan
+          samme avgang faktisk har gått de siste 30 dagene, bare samme dagtype (hverdag, lørdag,
+          søndag, helligdag, 17. mai).</>,
+        assumption: <>de siste ukene sier noe om neste tur, og det har ikke vært en stor rute- eller
+          veiomlegging siden.</>,
+        certainty: "partly",
+        basis: <>tallene er telt rett fra Enturs sanntidsdata. At de også treffer framover, er bare
+          sjekket på et lite utvalg (avspilling av egne reiser og 200 simulerte reiser i
+          reiselaboratoriet). En større kontroll av om løftene holder, er planlagt.</>,
+        href: "#persentiler",
+      },
+      {
+        title: "Samme avgang fra dag til dag",
+        what: <>Noen operatører (særlig Skyss) gir samme avgang ny ID nesten hver dag. Vi kjenner den
+          igjen på den delen av ID-en som er stabil, med rutetid, linje og stopp som reserve.</>,
+        assumption: <>den stabile delen bytter bare ved en ekte ruteendring.</>,
+        certainty: "tested",
+        basis: <>målt: samme 10:00-avgang på linje 20 hadde 23 ulike ID-er på 35 dager, men samme
+          siste ledd.</>,
+        href: "#overgang",
+      },
+      {
+        title: "Sanntid når bussen er underveis",
+        what: <>Har Entur en sanntidsprognose for avgangen, bruker vi den i stedet for historikken,
+          pluss hvor mye slike prognoser pleier å bomme.</>,
+        assumption: <>prognosefeilen vi målte gjelder også andre dager og byer.</>,
+        certainty: "partly",
+        basis: <>prognosefeilen er målt på 60 plattformer i fem byer, men bare én dag (24.11.2026).</>,
+      },
+      {
+        title: "«Dra kl.» tar høyde for at bussen kan gå før tiden",
+        what: <>Entur sier når bussen går. Vi trekker fra noen minutter når den første avgangen ofte
+          har gått mer enn 1 min før rutetid, og sier fra om det.</>,
+        assumption: <>at bussen har gått tidlig før, betyr at den kan gjøre det igjen.</>,
+        certainty: "tested",
+        basis: <>andelen tidlige avganger telles for hver avgang i historikken.</>,
+      },
+      {
+        title: "Bybanen i Bergen",
+        what: <>Sanntidsdataene for Bybanen er rutetider sendt som om de var målt. Vi bruker i stedet
+          Bybanen AS sine publiserte tall (99,3 % og 99,7 % i rute, 2023).</>,
+        assumption: <>tallene fra 2023 gjelder fortsatt, og operatørens definisjon av «i rute» er
+          omtrent som vår.</>,
+        certainty: "assumed",
+        basis: <>operatørens egen rapport: kildebelagt, men ikke målt av oss.</>,
+      },
+    ],
+  },
+  {
+    title: "Rekker jeg byttet?",
+    items: [
+      {
+        title: "Sannsynlighet for å rekke byttet",
+        what: <>Entur legger inn en fast minste overgangstid (normalt 2 min) og gangtid, og et bytte
+          er enten mulig eller ikke. Vi teller dagene der den faktiske ankomsten og den faktiske
+          avgangen ga nok tid. Dagene for din avgang teller fullt; nærmeste naboavgang teller som 10
+          dager.</>,
+        assumption: <>dagene vi har sett, er representative for den neste.</>,
+        certainty: "tested",
+        basis: <>kryssvalidert (én dag utelatt om gangen) på 146 602 dager for 4 082 ekte overganger;
+          vektingen vant eller delte førsteplassen for alle antall dager.</>,
+        href: "#overgang",
+      },
+      {
+        title: "Bytter vi har lite felles data om",
+        what: <>Har vi sett de to avgangene sammen få dager, anslår vi byttet fra hvordan hver av dem
+          går for seg, og veier det mot dagene vi har. Under 10 målte dager vises et lite
+          «lite data»-ikon.</>,
+        assumption: <>at forsinkelsene på de to avgangene er uavhengige. Det er forsiktig: busser i
+          samme kø pleier å henge sammen, og det hjelper deg.</>,
+        certainty: "partly",
+        basis: <>vektingen (10 dager) er valgt ut fra en tilbaketest; uavhengigheten er en antagelse.</>,
+      },
+      {
+        title: "Knappe bytter",
+        what: <>Entur viser ikke bytter med mindre enn 2 min margin. Vi søker også uten den grensen,
+          og viser slike bytter når statistikken sier at de holder («med flaks»-tallet).</>,
+        assumption: <>historikken for byttet sier mer enn en fast grense.</>,
+        certainty: "partly",
+        basis: <>i reiselaboratoriet ga det 2–6 min senere avreise på hver sjette reise. Kan slås av i
+          Innstillinger.</>,
+      },
+      {
+        title: "Gangfart, løping og 1 min margin",
+        what: <>Gangfarten du velger, brukes av Entur og av oss. «Når du må løpe» brukes til
+          spurt-tallet. I tabellen «Rakk byttet?» kreves minst 1 min til overs.</>,
+        assumption: <>at du faktisk går så fort som du har oppgitt.</>,
+        certainty: "choice",
+        basis: <>ditt eget valg. 1 min er valgt fordi tabellen viser de faktiske tidene, ikke et
+          anslag.</>,
+      },
+    ],
+  },
+  {
+    title: "Hvis du mister byttet",
+    items: [
+      {
+        title: "Plan B regnes inn",
+        what: <>Entur sier ingenting om hva som skjer om du mister et bytte. Vi søker neste
+          mulighet fra byttestedet (en annen linje, eller å gå) og regner ankomsten som en blanding:
+          rekker du byttet, gjelder plan A; ellers plan B.</>,
+        assumption: <>plan B er like forsinket som siste strekning i plan A. Å bruke rutetiden for
+          plan B ble prøvd og forkastet i brukertest.</>,
+        certainty: "partly",
+        basis: <>reiselaboratoriet spiller av hva som faktisk kom først fra samme plattform; ikke
+          testet på alle typer reiser.</>,
+        href: "#plan-b",
+      },
+      {
+        title: "Ringlinjer",
+        what: <>Noen linjer passerer samme plattform to ganger på samme tur (T-bane 4 og 5 i Oslo).
+          Vi bruker passeringen som ligger nærmest rutetiden (innen 3 min).</>,
+        assumption: <>rutetiden skiller de to passeringene. De ligger normalt mer enn 20 min fra
+          hverandre.</>,
+        certainty: "tested",
+        basis: <>Kringsjå → Skullerud: før rettelsen 14 % sjanse for byttet (feil passering), etter 67 %.</>,
+      },
+    ],
+  },
+  {
+    title: "Hvilken reise vi anbefaler",
+    items: [
+      {
+        title: "«Vanlig dag» og «Viktig avtale»",
+        what: <>Du velger hvor viktig det er å rekke fram. «Vanlig dag» sikter mot omtrent fire av
+          fem dager, «Viktig avtale» mot nesten alltid. Valget styrer alt under: ankomsttiden vi
+          viser (80 %- eller 95 %-tid), hvor sikkert et bytte må være (med «Viktig avtale» en
+          forsiktig nedre grense når vi har få dager), straffen for å komme for sent, laveste
+          tillatte sjanse, og hvor mye luft et forslag uten data må ha.</>,
+        assumption: <>at to nivåer dekker de fleste behov.</>,
+        certainty: "choice",
+        basis: <>brukertester i november 2026.</>,
+      },
+      {
+        title: "Når bør du dra?",
+        what: <>Entur sorterer etter tid. Vi velger avgangen med lavest «kostnad»: minuttene fra du
+          drar til fristen, pluss 60 min ganger sjansen for å komme for sent (300 min med «Viktig
+          avtale»). Under 60 % (85 % med «Viktig avtale») anbefales den aldri.</>,
+        assumption: <>at det å komme for sent koster omtrent en time ekstra venting for de fleste.</>,
+        certainty: "choice",
+        basis: <>valgt slik at det blir omtrent «fire av fem dager» når avgangene går hvert kvarter, og
+          strengere når de går ofte (da er forsiktighet billig).</>,
+      },
+      {
+        title: "Å stole på plan B koster litt",
+        what: <>Et bytte som ofte ryker, er verdt mindre selv om plan B får deg fram i tide. Straffen
+          er 20 % av reisens typiske tid (minst 3 min), ganget med sjansen for å miste byttet. Den får
+          aldri velge en reise som oftere er for sen.</>,
+        assumption: <>at ulempen ved å måtte bruke plan B vokser med hvor lang reisen er.</>,
+        certainty: "choice",
+        basis: <>testet på 200 reiser i reiselaboratoriet: 3 valg endret, alle like eller bedre i tide,
+          avreise i snitt 6 min tidligere.</>,
+      },
+      {
+        title: "Forslag der vi mangler data",
+        what: <>Regnes etter rutetiden og merkes «vi vet ikke hvor ofte». Forslag med data for hele
+          reisen går foran, med ett unntak: forslaget går minst 10 % av reisetiden senere, og
+          rutetiden gir nok luft til fristen. Luften er minst 10 min eller 5 % av reisetiden på en
+          vanlig dag, og 20 min eller 15 % for en viktig avtale. Da vises det tryggere alternativet
+          rett under.</>,
+        assumption: <>at luft etter rutetiden betyr omtrent like mye for linjer vi ikke har data for,
+          som for dem vi har.</>,
+        certainty: "partly",
+        basis: <>målt på 1,38 mill. bussturer: med disse luftkravene er vanlige busser for sene 7 % (vanlig
+          dag) og 1 % (viktig avtale) av gangene, flybusser 12 % og 4 %, ekspress- og
+          langdistansebusser ~20 % og 4–6 %. Flybussene og ekspressbussene som faktisk mangler data
+          (f.eks. Flybussen Bergen, Nor-Way, Vy) har vi ikke kunnet måle.</>,
+      },
+      {
+        title: "Like forslag slås sammen",
+        what: <>Forslag med samme linjer og tider vises som ett kort, og et forslag som både går
+          tidligere og kommer senere fram enn et annet, legges bakerst.</>,
+        assumption: <>at ingen vil velge et forslag som er dårligere på begge.</>,
+        certainty: "choice",
+        basis: <>brukertester i november 2026.</>,
+      },
+    ],
+  },
+  {
+    title: "Ekstra opplysninger",
+    items: [
+      {
+        title: "Hvor full er bussen?",
+        what: <>For Kolumbus, Østfold, Svipper og Vy viser vi hvor mange som pleier å reise med
+          avgangen.</>,
+        assumption: <>at forrige måneds tellinger sier noe om i dag.</>,
+        certainty: "partly",
+        basis: <>Enturs månedlige passasjertellinger (samferdselsdata.no), med kildens egne
+          forbehold.</>,
+      },
+    ],
+  },
+];
 
 function Term({ name, children }: { name: string; children: React.ReactNode }) {
   return (

@@ -4434,7 +4434,7 @@ export default function TripPlanner() {
       if (best.complete) {
         const gainMs = Math.max(0, NO_DATA_GAIN_SHARE * typicalMin) * 60000;
         const bold = okAll.filter((c) => !c.complete
-          && arrivalDeadline - new Date(tripPatterns[c.idx].expectedEndTime).getTime() >= noDataMinSlackMin(typicalMin) * 60000
+          && arrivalDeadline - new Date(tripPatterns[c.idx].expectedEndTime).getTime() >= noDataMinSlackMin(typicalMin, certainty) * 60000
           && c.depMs - best.depMs >= Math.max(gainMs, 60000));
         if (bold.length > 0) {
           const b = choose(bold, planBRelianceMin(typicalMin));
@@ -5504,7 +5504,8 @@ export default function TripPlanner() {
                 // TIDLIGERE avgang uten data bare støy — Trondheim S → Værnes fremme
                 // 18:30 fikk «Raskere etter rutetiden: kl. 17:02 … fremme 17:50» om
                 // en buss som går 19 min før den anbefalte (brukertest runde 9).
-                const deadlineSafe = arrivalDeadline != null && (ans.pOnTime ?? 0) >= 0.775;
+                // Samme ord som svaret bruker: «fire av fem» (vanlig dag) / «nesten alltid» (viktig avtale).
+                const deadlineSafe = arrivalDeadline != null && (ans.pOnTime ?? 0) >= (certainty === "high" ? 0.95 : 0.775);
                 const faster = deadlineSafe ? null : tripPatterns
                   .filter((q) => q !== p && arrOf(q) == null)
                   .filter((q) => new Date(q.expectedEndTime).getTime() <= pickArr - 15 * 60_000)

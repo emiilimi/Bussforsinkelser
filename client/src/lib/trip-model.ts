@@ -362,9 +362,10 @@ export function planBRelianceMin(typicalTripMin: number): number {
 
 /**
  * Når et forslag UTEN målinger for hele reisen likevel kan anbefales foran
- * forslagene med (beslutning I, 2026-11-30): rutetiden må gi minst
- * NO_DATA_MIN_SLACK_MIN min luft til fristen, OG det må gå minst
- * NO_DATA_GAIN_SHARE av reisens typiske tid senere enn beste forslag med data.
+ * forslagene med (beslutning I, 2026-11-30): rutetiden må gi nok luft til
+ * fristen (noDataMinSlackMin, avhenger av «Vanlig dag»/«Viktig avtale»), OG
+ * det må gå minst NO_DATA_GAIN_SHARE av reisens typiske tid senere enn beste
+ * forslag med data.
  *
  * Luft-grensen er målt (3 500 forslag MED data i reiselaboratoriet): med
  * 12–20 min luft etter rutetiden holdt de 93 % av dagene, med 5–8 min bare
@@ -373,20 +374,30 @@ export function planBRelianceMin(typicalTripMin: number): number {
  * 10 %: unntaket slår til i 1,1 %; da holder det 0,85 mot 0,99 for
  * alternativet, og du drar i snitt 13,6 min senere. 20 % ga 0,92 og 16 min.
  */
-export const NO_DATA_MIN_SLACK_MIN = 12;
 export const NO_DATA_GAIN_SHARE = 0.1;
 
 /**
- * Luft-kravet vokser med reisen: max(12 min, 10 % av typisk reisetid).
- * Målt på 1,4 mill. bussturer 2.–29.11.2026 (docs/endestopp-slakk.md): lange
- * ruter kommer oftere for tidlig, men halen vokser i minutter — mer enn 12
- * min forsinket ved endestoppet skjer på 3,7 % av turene under 40 min og
- * 15 % over 150 min. Med 10 % av reisetiden blir det 5 % også på de lange.
+ * Luft-kravet følger samme mål som resten av anbefalingen: «fire av fem
+ * dager» på en vanlig dag, «nesten alltid» for en viktig avtale — og vokser
+ * med reisen, fordi forsinkelsen i minutter vokser med den.
+ *
+ * Målt (docs/endestopp-slakk.md, 1,38 mill. bussturer 2.–29.11.2026, delt
+ * etter Enturs linjetype). Andel turer mer enn kravet for sent ved endestoppet:
+ *   - normal max(10 min, 5 %):  vanlig buss 7 %, flybuss 12 %, ekspress- og
+ *     langdistansebuss ~20 %  → omtrent fire av fem også for typene som
+ *     oftest mangler data.
+ *   - high   max(20 min, 15 %): 1,4 % / 3,6 % / 5,6 % / 4,2 %  → nesten alltid.
+ * I reiselaboratoriet (reiser med frist) holdt forslag med 8–12 min luft
+ * ~0,83 og med 20–30 min 0,97. Første versjon (max(12 min, 10 %) for begge)
+ * var for streng på en vanlig dag og for slapp for en viktig avtale.
  */
-export const NO_DATA_SLACK_SHARE = 0.1;
+export const NO_DATA_SLACK: Record<CertaintyLevel, { min: number; share: number }> = {
+  normal: { min: 10, share: 0.05 },
+  high: { min: 20, share: 0.15 },
+};
 
-export function noDataMinSlackMin(typicalTripMin: number): number {
-  return Math.max(NO_DATA_MIN_SLACK_MIN, NO_DATA_SLACK_SHARE * typicalTripMin);
+export function noDataMinSlackMin(typicalTripMin: number, c: CertaintyLevel): number {
+  return Math.max(NO_DATA_SLACK[c].min, NO_DATA_SLACK[c].share * typicalTripMin);
 }
 
 export function median(xs: number[]): number {
