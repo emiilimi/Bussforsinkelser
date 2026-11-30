@@ -190,10 +190,15 @@ export default function Methodology() {
             <h2 className="text-2xl font-bold">2. Det vi legger til Enturs reiseplanlegger</h2>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            Entur finner reisene: rutene, rutetidene, gangveiene, byttene og sanntiden. Det
-            endrer vi ikke. Det vi legger til, er hvor ofte reisen faktisk holder, og hvilken
-            av dem vi anbefaler. Hver endring hviler på en antagelse. Her er alle, med hvor
-            sikre vi er på dem.
+            Alle reiseforslagene kommer fra Enturs reiseplanlegger. Den finner raskeste vei med
+            rutetidene, gangtid og, når bussen er underveis, en forventet tid fra sanntid. Et bytte
+            er enten mulig eller ikke: det må være minst 2 minutter ekstra i tillegg til gangtiden.
+            Entur sier ikke noe om hvor ofte en reise holder.
+          </p>
+          <p className="text-muted-foreground leading-relaxed">
+            Det er det vi legger til: hvor ofte reisen faktisk holder, hva som skjer om du mister
+            et bytte, og hvilken avgang vi anbefaler. Der vi bygger på en antagelse eller et valg,
+            står det hvor sikre vi er:
           </p>
           <dl className="grid gap-2 sm:grid-cols-2 text-sm">
             {CERTAINTY_ORDER.map((c) => (
@@ -210,9 +215,8 @@ export default function Methodology() {
             </div>
           ))}
           <p className="text-xs text-muted-foreground">
-            Sist gjennomgått 30. november 2026. Konstantene står i{" "}
-            <code className="text-[11px] bg-muted px-1 rounded">client/src/lib/trip-model.ts</code>, og
-            målingene bak dem er beskrevet i STATUS.md og docs/ i kildekoden.
+            Sist gjennomgått 30. november 2026. Om tallene holder over tid, er ennå ikke kontrollert
+            på mange reiser; se <a href="#begrensninger" className="text-primary hover:underline">begrensninger</a>.
           </p>
         </section>
 
@@ -345,36 +349,6 @@ export default function Methodology() {
                 samme overgang har gått 82 % av historiske dager.
               </li>
             </ol>
-            <h4 className="text-base font-semibold pt-2">
-              Å finne «samme avgang» igjen — en fallgruve
-            </h4>
-            <p className="text-sm text-muted-foreground">
-              Å matche din avgang mot historikken er vanskeligere enn det høres ut.{" "}
-              <strong>Skyss sin avgangs-ID er ikke stabil fra dag til dag.</strong> Den har
-              formen{" "}
-              <code className="text-xs bg-muted px-1 rounded">
-                SKY:ServiceJourney:20-198135-19135528
-              </code>
-              , der det midterste leddet er en datasettversjon som endres nesten hver gang
-              ruteplanen publiseres på nytt — i praksis daglig:
-            </p>
-            <pre className="text-[11px] bg-muted rounded p-2 overflow-x-auto">
-{`20. april   SKY:ServiceJourney:20-198135-19135528
-21. april   SKY:ServiceJourney:20-200353-19135528
-22. april   SKY:ServiceJourney:20-200567-19135528`}
-            </pre>
-            <p className="text-sm text-muted-foreground">
-              Vi målte at <strong>samme 10:00-avgang på linje 20 hadde 23 ulike ID-er på 35
-              dager</strong>, og at 38,9 % av alle avgangs-ID-er finnes på kun én dato. Matcher
-              man på hele ID-en, finner man derfor nesten aldri mer enn én dag — og statistikken
-              faller stille tilbake på nabo­avganger uten at noen merker det. Det{" "}
-              <em>siste</em> leddet er derimot stabilt (<code className="text-xs bg-muted px-1 rounded">19135528</code>{" "}
-              = hverdagsavgangen 10:00) og bytter bare ved en ekte ruteendring — som er ønsket,
-              siden en omlagt avgang ikke bør slås sammen med sin gamle utgave. Vi matcher derfor
-              på det siste leddet, med eksakt rutetid + linje + stopp + retning som reserve når
-              ID-en er helt fersk.
-            </p>
-
             <h4 className="text-base font-semibold pt-2">To tall, side om side</h4>
             <p className="text-sm text-muted-foreground">
               I overgangsanalysen viser vi begge grunnlagene samtidig, med antall dager over hver
@@ -450,8 +424,8 @@ export default function Methodology() {
               dager, ellers sammenlignbare. Samme rangering med 2 og 5 minutters buffer.
             </p>
             <p className="text-sm text-muted-foreground">
-              Derfor bruker vi nå et <strong>veid snitt</strong>: dine egne dager teller fullt, og de
-              sammenlignbare teller som 10 dager. Har din avgang bare et par dager, er tallet nesten bare
+              Derfor bruker vi nå et <strong>veid snitt</strong>: (k × din andel + 10 × andelen for
+              de sammenlignbare) / (k + 10), der k er antall dager vi har sett dine to avganger sammen. Har din avgang bare et par dager, er tallet nesten bare
               de sammenlignbare. Har den 30, er det nesten bare dine egne. Det vant eller delte
               førsteplassen for alle antall dager vi testet, og slo den gamle regelen med mest akkurat
               der den byttet kilde (5–10 dager).
@@ -467,8 +441,8 @@ export default function Methodology() {
             </p>
             <p className="text-sm text-muted-foreground">
               Vi testet også en <em>rikere</em> pool som bruker alle naboavganger i vinduet
-              (~168 observasjoner i stedet for ~22). Den ble målbart <strong>dårligere</strong>{" "}
-              (0,0554 mot 0,0546): avganger på andre tider av døgnet har systematisk andre
+              (~168 observasjoner i stedet for ~22). Den ble litt <strong>dårligere</strong>{" "}
+              (0,0554 mot 0,0546; forskjellen er ikke testet for om den kan skyldes tilfeldigheter): avganger på andre tider av døgnet har systematisk andre
               forsinkelsesmønstre, og den skjevheten spiser opp gevinsten av flere observasjoner.
               Mer data er altså ikke automatisk bedre — derfor holder vi oss til nærmeste avgang.
             </p>
@@ -526,11 +500,14 @@ export default function Methodology() {
                   <strong>plan C</strong> (første avgang etter plan B), og så videre.
                 </li>
                 <li>
-                  <strong>Forventet ankomst</strong> beregnes som et vektet snitt:{" "}
+                  <strong>Ankomsten</strong> regnes som en blanding, ikke et snitt: sjansen for å være
+                  fremme innen et klokkeslett er{" "}
                   <code className="text-xs bg-muted px-1 rounded">
-                    P(plan A) × ankomst_A + P(plan B) × ankomst_B + …
-                  </code>{" "}
-                  Hele regnestykket vises i visningen, ledd for ledd.
+                    P(rekker) × P(plan A fremme) + P(mister) × P(plan B fremme)
+                  </code>
+                  . Ankomsttiden vi viser, er klokkeslettet der den sjansen når 80 % (95 % med
+                  «Viktig avtale»). For når plan B er fremme, bruker vi forsinkelsen plan A pleier å
+                  ha på siste strekning, lagt på plan Bs rutetid.
                 </li>
               </ol>
               <p className="text-sm text-muted-foreground">
@@ -1192,13 +1169,14 @@ function CertaintyMark({ c }: { c: Certainty }) {
 
 type Change = {
   title: string;
-  /** Hva Entur gjør, og hva vi gjør i tillegg. */
+  /** Hva Entur gjør, og hva vi gjør i tillegg — konkret. */
   what: React.ReactNode;
-  /** Antagelsen endringen hviler på. */
-  assumption: React.ReactNode;
-  certainty: Certainty;
+  /** Antagelsen endringen hviler på. Utelates for rene feilrettinger. */
+  assumption?: React.ReactNode;
+  /** Utelates når punktet ikke hviler på noe som kan være usant. */
+  certainty?: Certainty;
   /** Hva sikkerheten bygger på (målinger, tester, kilder). */
-  basis: React.ReactNode;
+  basis?: React.ReactNode;
   href?: string;
 };
 
@@ -1207,201 +1185,242 @@ function ChangeItem({ item }: { item: Change }) {
     <div className="border-l-2 border-foreground/25 pl-3 py-1 space-y-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="font-semibold">{item.title}</div>
-        <CertaintyMark c={item.certainty} />
+        {item.certainty && <CertaintyMark c={item.certainty} />}
       </div>
-      <p className="text-sm leading-relaxed">{item.what}</p>
-      <p className="text-sm text-muted-foreground leading-relaxed">
-        <span className="font-medium text-foreground">Antar: </span>{item.assumption}
-      </p>
-      <p className="text-sm text-muted-foreground leading-relaxed">
-        <span className="font-medium text-foreground">Grunnlag: </span>{item.basis}
-        {item.href && <> <a href={item.href} className="text-primary hover:underline whitespace-nowrap">Les mer →</a></>}
-      </p>
+      <div className="text-sm leading-relaxed space-y-1.5">{item.what}</div>
+      {item.assumption && (
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          <span className="font-medium text-foreground">Antar: </span>{item.assumption}
+        </p>
+      )}
+      {(item.basis || item.href) && (
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          {item.basis && <><span className="font-medium text-foreground">Grunnlag: </span>{item.basis}</>}
+          {item.href && <> <a href={item.href} className="text-primary hover:underline whitespace-nowrap">Les mer →</a></>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Lite regneeksempel inne i et endringspunkt. */
+function Example({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded bg-muted/50 border border-border/60 px-3 py-2 text-[13px] text-muted-foreground leading-relaxed space-y-1">
+      {children}
     </div>
   );
 }
 
 const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
   {
-    title: "Hvor ofte avgangen holder",
-    items: [
-      {
-        title: "Historikk for akkurat din avgang",
-        what: <>Entur viser rutetid og, nær avgang, en sanntidsprognose. Vi legger til hvordan
-          samme avgang faktisk har gått de siste 30 dagene, bare samme dagtype (hverdag, lørdag,
-          søndag, helligdag, 17. mai).</>,
-        assumption: <>de siste ukene sier noe om neste tur, og det har ikke vært en stor rute- eller
-          veiomlegging siden.</>,
-        certainty: "partly",
-        basis: <>tallene er telt rett fra Enturs sanntidsdata. At de også treffer framover, er bare
-          sjekket på et lite utvalg (avspilling av egne reiser og 200 simulerte reiser i
-          reiselaboratoriet). En større kontroll av om løftene holder, er planlagt.</>,
-        href: "#persentiler",
-      },
-      {
-        title: "Samme avgang fra dag til dag",
-        what: <>Noen operatører (særlig Skyss) gir samme avgang ny ID nesten hver dag. Vi kjenner den
-          igjen på den delen av ID-en som er stabil, med rutetid, linje og stopp som reserve.</>,
-        assumption: <>den stabile delen bytter bare ved en ekte ruteendring.</>,
-        certainty: "tested",
-        basis: <>målt: samme 10:00-avgang på linje 20 hadde 23 ulike ID-er på 35 dager, men samme
-          siste ledd.</>,
-        href: "#overgang",
-      },
-      {
-        title: "Sanntid når bussen er underveis",
-        what: <>Har Entur en sanntidsprognose for avgangen, bruker vi den i stedet for historikken,
-          pluss hvor mye slike prognoser pleier å bomme.</>,
-        assumption: <>prognosefeilen vi målte gjelder også andre dager og byer.</>,
-        certainty: "partly",
-        basis: <>prognosefeilen er målt på 60 plattformer i fem byer, men bare én dag (24.11.2026).</>,
-      },
-      {
-        title: "«Dra kl.» tar høyde for at bussen kan gå før tiden",
-        what: <>Entur sier når bussen går. Vi trekker fra noen minutter når den første avgangen ofte
-          har gått mer enn 1 min før rutetid, og sier fra om det.</>,
-        assumption: <>at bussen har gått tidlig før, betyr at den kan gjøre det igjen.</>,
-        certainty: "tested",
-        basis: <>andelen tidlige avganger telles for hver avgang i historikken.</>,
-      },
-      {
-        title: "Bybanen i Bergen",
-        what: <>Sanntidsdataene for Bybanen er rutetider sendt som om de var målt. Vi bruker i stedet
-          Bybanen AS sine publiserte tall (99,3 % og 99,7 % i rute, 2023).</>,
-        assumption: <>tallene fra 2023 gjelder fortsatt, og operatørens definisjon av «i rute» er
-          omtrent som vår.</>,
-        certainty: "assumed",
-        basis: <>operatørens egen rapport: kildebelagt, men ikke målt av oss.</>,
-      },
-    ],
-  },
-  {
-    title: "Rekker jeg byttet?",
-    items: [
-      {
-        title: "Sannsynlighet for å rekke byttet",
-        what: <>Entur legger inn en fast minste overgangstid (normalt 2 min) og gangtid, og et bytte
-          er enten mulig eller ikke. Vi teller dagene der den faktiske ankomsten og den faktiske
-          avgangen ga nok tid. Dagene for din avgang teller fullt; nærmeste naboavgang teller som 10
-          dager.</>,
-        assumption: <>dagene vi har sett, er representative for den neste.</>,
-        certainty: "tested",
-        basis: <>kryssvalidert (én dag utelatt om gangen) på 146 602 dager for 4 082 ekte overganger;
-          vektingen vant eller delte førsteplassen for alle antall dager.</>,
-        href: "#overgang",
-      },
-      {
-        title: "Bytter vi har lite felles data om",
-        what: <>Har vi sett de to avgangene sammen få dager, anslår vi byttet fra hvordan hver av dem
-          går for seg, og veier det mot dagene vi har. Under 10 målte dager vises et lite
-          «lite data»-ikon.</>,
-        assumption: <>at forsinkelsene på de to avgangene er uavhengige. Det er forsiktig: busser i
-          samme kø pleier å henge sammen, og det hjelper deg.</>,
-        certainty: "partly",
-        basis: <>vektingen (10 dager) er valgt ut fra en tilbaketest; uavhengigheten er en antagelse.</>,
-      },
-      {
-        title: "Knappe bytter",
-        what: <>Entur viser ikke bytter med mindre enn 2 min margin. Vi søker også uten den grensen,
-          og viser slike bytter når statistikken sier at de holder («med flaks»-tallet).</>,
-        assumption: <>historikken for byttet sier mer enn en fast grense.</>,
-        certainty: "partly",
-        basis: <>i reiselaboratoriet ga det 2–6 min senere avreise på hver sjette reise. Kan slås av i
-          Innstillinger.</>,
-      },
-      {
-        title: "Gangfart, løping og 1 min margin",
-        what: <>Gangfarten du velger, brukes av Entur og av oss. «Når du må løpe» brukes til
-          spurt-tallet. I tabellen «Rakk byttet?» kreves minst 1 min til overs.</>,
-        assumption: <>at du faktisk går så fort som du har oppgitt.</>,
-        certainty: "choice",
-        basis: <>ditt eget valg. 1 min er valgt fordi tabellen viser de faktiske tidene, ikke et
-          anslag.</>,
-      },
-    ],
-  },
-  {
-    title: "Hvis du mister byttet",
-    items: [
-      {
-        title: "Plan B regnes inn",
-        what: <>Entur sier ingenting om hva som skjer om du mister et bytte. Vi søker neste
-          mulighet fra byttestedet (en annen linje, eller å gå) og regner ankomsten som en blanding:
-          rekker du byttet, gjelder plan A; ellers plan B.</>,
-        assumption: <>plan B er like forsinket som siste strekning i plan A. Å bruke rutetiden for
-          plan B ble prøvd og forkastet i brukertest.</>,
-        certainty: "partly",
-        basis: <>reiselaboratoriet spiller av hva som faktisk kom først fra samme plattform; ikke
-          testet på alle typer reiser.</>,
-        href: "#plan-b",
-      },
-      {
-        title: "Ringlinjer",
-        what: <>Noen linjer passerer samme plattform to ganger på samme tur (T-bane 4 og 5 i Oslo).
-          Vi bruker passeringen som ligger nærmest rutetiden (innen 3 min).</>,
-        assumption: <>rutetiden skiller de to passeringene. De ligger normalt mer enn 20 min fra
-          hverandre.</>,
-        certainty: "tested",
-        basis: <>Kringsjå → Skullerud: før rettelsen 14 % sjanse for byttet (feil passering), etter 67 %.</>,
-      },
-    ],
-  },
-  {
-    title: "Hvilken reise vi anbefaler",
+    title: "Når bør du dra?",
     items: [
       {
         title: "«Vanlig dag» og «Viktig avtale»",
-        what: <>Du velger hvor viktig det er å rekke fram. «Vanlig dag» sikter mot omtrent fire av
-          fem dager, «Viktig avtale» mot nesten alltid. Valget styrer alt under: ankomsttiden vi
-          viser (80 %- eller 95 %-tid), hvor sikkert et bytte må være (med «Viktig avtale» en
-          forsiktig nedre grense når vi har få dager), straffen for å komme for sent, laveste
-          tillatte sjanse, og hvor mye luft et forslag uten data må ha.</>,
-        assumption: <>at to nivåer dekker de fleste behov.</>,
+        what: <p>Du velger hvor viktig det er å rekke fram. «Vanlig dag» sikter mot omtrent fire av
+          fem dager, «Viktig avtale» mot nesten alltid. Valget styrer alle grensene under.</p>,
         certainty: "choice",
         basis: <>brukertester i november 2026.</>,
       },
       {
-        title: "Når bør du dra?",
-        what: <>Entur sorterer etter tid. Vi velger avgangen med lavest «kostnad»: minuttene fra du
-          drar til fristen, pluss 60 min ganger sjansen for å komme for sent (300 min med «Viktig
-          avtale»). Under 60 % (85 % med «Viktig avtale») anbefales den aldri.</>,
-        assumption: <>at det å komme for sent koster omtrent en time ekstra venting for de fleste.</>,
+        title: "Tid mot risiko",
+        what: <>
+          <p>Entur sorterer etter tid. Vi velger reisen med lavest «kostnad», målt i minutter:</p>
+          <Example>
+            <p>kostnad = minutter fra du drar til fristen
+              + 60 × sjansen for å komme for sent
+              + plan B-tillegget</p>
+          </Example>
+          <p>Å komme for sent koster altså som en ekstra time (fem timer med «Viktig avtale»). En
+            reise som er i tide sjeldnere enn 6 av 10 dager (85 av 100 med «Viktig avtale»),
+            anbefales aldri.</p>
+        </>,
+        assumption: <>at det å komme for sent er omtrent like ille som en times ekstra venting.</>,
         certainty: "choice",
-        basis: <>valgt slik at det blir omtrent «fire av fem dager» når avgangene går hvert kvarter, og
-          strengere når de går ofte (da er forsiktighet billig).</>,
+        basis: <>valgt slik at det blir omtrent «fire av fem dager» når bussen går hvert kvarter, og
+          strengere når den går oftere (da koster forsiktighet lite).</>,
       },
       {
-        title: "Å stole på plan B koster litt",
-        what: <>Et bytte som ofte ryker, er verdt mindre selv om plan B får deg fram i tide. Straffen
-          er 20 % av reisens typiske tid (minst 3 min), ganget med sjansen for å miste byttet. Den får
-          aldri velge en reise som oftere er for sen.</>,
-        assumption: <>at ulempen ved å måtte bruke plan B vokser med hvor lang reisen er.</>,
+        title: "Plan B-tillegget",
+        what: <>
+          <p>En reise der byttet nesten alltid ryker, er en dårligere plan enn en der det holder,
+            selv om plan B får deg fram i tide begge veier: du står og venter, går en omvei og vet
+            ikke helt hvor du er. Derfor får den et tillegg i kostnaden:</p>
+          <Example>
+            <p>tillegg = 20 % av reisens typiske lengde (minst 3 min) × sjansen for å miste byttet</p>
+            <p>Reisen tar typisk 50 min, så fullt tillegg er 10 min.</p>
+            <p>Reise X: dra 08:00, byttet holder 2 av 10 dager, men plan B er alltid i tide.
+              Kostnad: 60 + 0 + 10 × 0,8 = <strong>68</strong>.</p>
+            <p>Reise Y: dra 07:55, byttet holder hver dag. Kostnad: 65 + 0 + 0 =
+              {" "}<strong>65</strong>. Vi anbefaler Y.</p>
+          </Example>
+          <p>Tillegget får aldri velge en reise som oftere er for sen enn den vi ellers ville valgt.</p>
+        </>,
+        assumption: <>at ulempen ved å havne på plan B vokser med hvor lang reisen er.</>,
         certainty: "choice",
-        basis: <>testet på 200 reiser i reiselaboratoriet: 3 valg endret, alle like eller bedre i tide,
-          avreise i snitt 6 min tidligere.</>,
+        basis: <>prøvd på 200 testreiser: 3 valg endret, alle like ofte eller oftere i tide, avreise i
+          snitt 6 min tidligere.</>,
       },
       {
         title: "Forslag der vi mangler data",
-        what: <>Regnes etter rutetiden og merkes «vi vet ikke hvor ofte». Forslag med data for hele
-          reisen går foran, med ett unntak: forslaget går minst 10 % av reisetiden senere, og
-          rutetiden gir nok luft til fristen. Luften er minst 10 min eller 5 % av reisetiden på en
-          vanlig dag, og 20 min eller 15 % for en viktig avtale. Da vises det tryggere alternativet
-          rett under.</>,
-        assumption: <>at luft etter rutetiden betyr omtrent like mye for linjer vi ikke har data for,
-          som for dem vi har.</>,
+        what: <>
+          <p>Har vi ikke målinger for en linje, regner vi etter rutetiden og skriver «vi vet ikke hvor
+            ofte». Forslag med data for hele reisen går foran.</p>
+          <p>Unntak: forslaget uten data anbefales likevel hvis det lar deg dra minst 10 % av
+            reisetiden senere, og rutetiden har deg fremme god tid før fristen: minst 10 min før
+            (eller 5 % av reisetiden, om det er mer) på en vanlig dag, minst 20 min før (eller
+            15 %) for en viktig avtale. Da vises det tryggere forslaget med data rett under.</p>
+        </>,
+        assumption: <>at slike linjer er omtrent like ofte forsinket som de linjene vi har målt.</>,
         certainty: "partly",
-        basis: <>målt på 1,38 mill. bussturer: med disse luftkravene er vanlige busser for sene 7 % (vanlig
-          dag) og 1 % (viktig avtale) av gangene, flybusser 12 % og 4 %, ekspress- og
-          langdistansebusser ~20 % og 4–6 %. Flybussene og ekspressbussene som faktisk mangler data
-          (f.eks. Flybussen Bergen, Nor-Way, Vy) har vi ikke kunnet måle.</>,
+        basis: <>på 1,38 mill. bussturer vi har målt, kom vanlige busser mer enn 10 min (eller 5 %) for
+          sent 7 % av gangene, flybusser 12 % og ekspressbusser rundt 20 %. Flybussene og
+          ekspressbussene vi mangler data for (f.eks. Flybussen Bergen, Nor-Way, Vy) har vi ikke
+          kunnet måle.</>,
+      },
+    ],
+  },
+  {
+    title: "Hvor ofte er du fremme i tide?",
+    items: [
+      {
+        title: "Historikk for akkurat din avgang",
+        what: <p>Entur viser rutetiden. Vi legger til hvordan den samme avgangen faktisk har gått de
+          siste 30 dagene, bare på samme type dag (hverdag, lørdag, søndag, helligdag).</p>,
+        assumption: <>at de siste ukene sier noe om neste tur, og at ruten eller veien ikke er lagt
+          om siden.</>,
+        certainty: "partly",
+        basis: <>tallene er telt rett fra Enturs sanntidsdata. At de treffer framover, er bare sjekket
+          på et lite utvalg reiser. En større kontroll er planlagt.</>,
+        href: "#persentiler",
       },
       {
-        title: "Like forslag slås sammen",
-        what: <>Forslag med samme linjer og tider vises som ett kort, og et forslag som både går
-          tidligere og kommer senere fram enn et annet, legges bakerst.</>,
-        assumption: <>at ingen vil velge et forslag som er dårligere på begge.</>,
-        certainty: "choice",
-        basis: <>brukertester i november 2026.</>,
+        title: "Når bussen allerede er underveis",
+        what: <>
+          <p>Når Entur har sanntid for en buss, viser Entur en forventet tid i stedet for
+            rutetiden. Da bruker vi Enturs forventede tid, og legger til hvor mye slike
+            forventede tider pleier å bomme. Hvor mye de bommer, avhenger av hvor lenge det er til
+            avgang: ti minutter før er de sikrere enn en time før.</p>
+          <p>Historikken for avgangen bruker vi da ikke. Den vet ikke hva som skjer i dag, og å
+            legge den oppå Enturs tid ville telt forsinkelsen to ganger. Uten sanntid bruker vi
+            historikken, regnet fra rutetiden.</p>
+        </>,
+        assumption: <>at bommen vi målte, er typisk også andre dager.</>,
+        certainty: "partly",
+        basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, men bare
+          én dag (24. november 2026). Omtrent hver femte buss gikk mer enn 1 min før den forventede
+          tiden.</>,
+      },
+      {
+        title: "Reiser med bytte",
+        what: <>
+          <p>Har reisen et bytte, regner vi ut sjansen for å være fremme før fristen slik:</p>
+          <Example>
+            <p>sjanse = P(rekker byttet) × P(plan A er fremme i tide)
+              + P(mister byttet) × P(plan B er fremme i tide)</p>
+          </Example>
+          <p>Vi regner altså ikke ut en gjennomsnittlig reisetid. Et snitt av «fremme 08:50» og
+            «fremme 09:20» sier lite om du rekker et møte kl. 09:00; sjansen gjør det.</p>
+        </>,
+      },
+      {
+        title: "Plan B",
+        what: <>
+          <p>Entur sier ikke hva som skjer om du mister et bytte. Vi søker neste mulighet fra
+            byttestedet (neste buss, en annen linje eller å gå), og regner med begge utfallene:
+            rekker du byttet, kommer du fram med plan A; ellers med plan B.</p>
+          <p>Når plan B kommer fram, slår vi ikke opp i plan B-avgangens egen historikk. Vi tar i
+            stedet forsinkelsen plan A pleier å ha på siste strekning, og legger den på plan Bs
+            rutetid. Det er en forenkling som sparer mye regnetid. Ofte er siste strekning samme
+            linje i begge planene, og da er den rimelig.</p>
+        </>,
+        assumption: <>at plan B er omtrent like forsinket som plan A på siste strekning. Går plan B
+          med en annen linje som er mer eller mindre punktlig, bommer anslaget tilsvarende.</>,
+        certainty: "assumed",
+        basis: <>å bruke ren rutetid for plan B ble prøvd og ga dårligere svar i brukertest. Plan Bs
+          egen historikk er ikke prøvd.</>,
+        href: "#plan-b",
+      },
+      {
+        title: "Bybanen i Bergen",
+        what: <p>Sanntidsdataene for Bybanen er rutetider, ikke målinger. Vi bruker i stedet Bybanen AS
+          sine egne tall (99,3 % og 99,7 % i rute, 2023).</p>,
+        assumption: <>at tallene fra 2023 gjelder fortsatt.</>,
+        certainty: "assumed",
+        basis: <>operatørens egen rapport, ikke målt av oss.</>,
+      },
+    ],
+  },
+  {
+    title: "Rekker du byttet?",
+    items: [
+      {
+        title: "Sjansen for å rekke byttet",
+        what: <>
+          <p>Hos Entur er et bytte enten mulig eller ikke: det må være minst 2 min ekstra i tillegg
+            til gangtiden. Vi teller i stedet dagene der den faktiske ankomsten og den faktiske
+            avgangen ga deg nok tid.</p>
+          <p>Har vi sett de to avgangene dine bare få dager, blir en ren opptelling for usikker
+            (1 av 1 dag er «100 %»). Da blander vi inn et bredere utvalg: nærmeste avgang av hver
+            linje samme dag, innen en time. Som regel er det dine egne avganger, men utvalget tar
+            også med dager der vi bare har målt den ene av dem. Det bredere utvalget teller som 10
+            dager:</p>
+          <Example>
+            <p>sjanse = (k × din andel + 10 × andel i det bredere utvalget) / (k + 10),
+              der k er antall dager vi har sett dine to avganger sammen.</p>
+            <p>3 dager, holdt alle 3 (100 %), bredere utvalg 80 %:
+              (3 × 100 + 10 × 80) / 13 = <strong>85 %</strong>.</p>
+            <p>Med 30 egne dager teller dine egne dager tre fjerdedeler, med 3 dager under en
+              fjerdedel.</p>
+          </Example>
+        </>,
+        assumption: <>at dagene vi har sett, ligner på den neste.</>,
+        certainty: "tested",
+        basis: <>vi har latt som om én dag om gangen var ukjent og spådd den, 146 602 ganger for 4 082
+          ekte bytter. Denne blandingen var best eller delt best uansett hvor mange dager vi hadde.</>,
+        href: "#overgang",
+      },
+      {
+        title: "Bytter vi nesten ikke har sett",
+        what: <p>Har vi nesten ingen dager med begge avgangene, anslår vi byttet ut fra hvordan hver
+          av dem pleier å gå for seg selv, og blander det med de dagene vi har. Under 10 dager med
+          begge vises et lite ⓘ ved byttet.</p>,
+        assumption: <>at forsinkelsene på de to bussene ikke henger sammen. Det er forsiktig: busser i
+          samme kø er ofte sene samtidig, og da holder byttet oftere.</>,
+        certainty: "partly",
+        basis: <>blandingen er valgt ut fra en tilbaketest. At forsinkelsene ikke henger sammen, er en
+          antagelse.</>,
+      },
+      {
+        title: "Knappe bytter",
+        what: <p>Entur viser ikke bytter med mindre enn 2 min ekstra. Vi søker også uten den grensen,
+          og viser slike bytter når historikken sier at de pleier å holde.</p>,
+        assumption: <>at historikken for byttet sier mer enn en fast grense.</>,
+        certainty: "partly",
+        basis: <>i testreisene våre ga det 2–6 min senere avreise på hver sjette reise. Kan slås av i
+          Innstillinger.</>,
+      },
+      {
+        title: "Ringlinjer",
+        what: <p>Noen linjer passerer samme plattform to ganger på samme tur (T-bane 4 og 5 i Oslo).
+          Vi bruker den passeringen Entur sitt reiseforslag peker på, som normalt er den første.
+          Før dette kunne vi regne på feil passering.</p>,
+      },
+    ],
+  },
+  {
+    title: "Når må du stå på holdeplassen?",
+    items: [
+      {
+        title: "Busser som går før tiden",
+        what: <p>Entur sier når bussen skal gå. Har den første bussen gått før rutetid minst 1 av 20
+          dager (1 av 50 med «Viktig avtale»), ber vi deg stå på holdeplassen så mange minutter
+          tidligere, og sier fra om det. Har Entur sanntid for bussen, bruker vi hvor ofte bussene
+          går før den forventede tiden i stedet.</p>,
+        assumption: <>at en buss som har gått tidlig før, kan gjøre det igjen.</>,
+        certainty: "partly",
+        basis: <>telt for hver avgang i historikken. Minst 15 dager kreves (40 med «Viktig avtale»).</>,
       },
     ],
   },
@@ -1410,8 +1429,8 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
     items: [
       {
         title: "Hvor full er bussen?",
-        what: <>For Kolumbus, Østfold, Svipper og Vy viser vi hvor mange som pleier å reise med
-          avgangen.</>,
+        what: <p>For Kolumbus, Østfold, Svipper og Vy viser vi hvor mange som pleier å reise med
+          avgangen.</p>,
         assumption: <>at forrige måneds tellinger sier noe om i dag.</>,
         certainty: "partly",
         basis: <>Enturs månedlige passasjertellinger (samferdselsdata.no), med kildens egne
