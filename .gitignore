@@ -51,3 +51,6 @@ client/public/lines-dev/
 
 # Reiselaboratoriet (pipeline/triplab): nedlastede grunnlagsdata, Entur-cache, resultater
 data/triplab/
+
+# Mellomresultater fra analyser (pipeline/analysis/), store og gjenskapbare
+data/analysis/
