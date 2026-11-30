@@ -5,6 +5,21 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (8): luft-kravet skalerer med reisen, slakk ved endestoppet målt
+
+**Luft-kravet for forslag uten data** er nå max(12 min, 10 % av typisk
+reisetid) (`noDataMinSlackMin`). Grunnlag i `docs/endestopp-slakk.md`
+(1,42 mill. bussturer 2.–29.11, skript `pipeline/analysis/endestopp_slakk.py`):
+lange ruter kommer oftere for tidlig, men halen vokser i minutter — > 12 min
+for sent ved endestoppet 3,7 % under 40 min, 15 % over 150 min (5 % med 10 %
+av reisetiden). Flybusser er ikke mer punktlige enn andre busser av samme
+lengde, selv om de har mer tid på siste ledd. Vy Ekspress/Nor-Way finnes ikke
+i ET-dataene; NW-Sogndal kan bare sjekkes med SIRI-VM (testprosjekt ønsket).
+
+Bunnlinja ved unntaket sier nå hvor mye luft: «… etter rutetiden er fremme 13
+min før 18:33». «Senere etter rutetiden: …»-setningen er fjernet (kortet står
+rett under); bunnlinja sier «for risikable eller mangler data» når slike finnes.
+
 ## Endringslogg — 2026-11-30 (7): straff for plan B skalerer med reisen (H), unntak for forslag uten data (I)
 
 Begge i `simpleAnswer` (`trip-planner.tsx`), konstantene i `lib/trip-model.ts`.

@@ -61,7 +61,7 @@ import {
   referenceFor, referenceGrid, REFERENCE_DAYS, quantileGrid, maxGrid, shiftGrid, ZERO_GRID,
   transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile,
   decisionCost, MIN_ON_TIME, frequencyWords, MARGINAL_PRIOR_DAYS,
-  PLAN_B_RELIANCE_MIN, planBRelianceMin, NO_DATA_MIN_SLACK_MIN, NO_DATA_GAIN_SHARE, median,
+  PLAN_B_RELIANCE_MIN, planBRelianceMin, noDataMinSlackMin, NO_DATA_GAIN_SHARE, median,
 } from "@/lib/trip-model";
 import { isLive, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL } from "@/lib/live-model";
 
@@ -4434,7 +4434,7 @@ export default function TripPlanner() {
       if (best.complete) {
         const gainMs = Math.max(0, NO_DATA_GAIN_SHARE * typicalMin) * 60000;
         const bold = okAll.filter((c) => !c.complete
-          && arrivalDeadline - new Date(tripPatterns[c.idx].expectedEndTime).getTime() >= NO_DATA_MIN_SLACK_MIN * 60000
+          && arrivalDeadline - new Date(tripPatterns[c.idx].expectedEndTime).getTime() >= noDataMinSlackMin(typicalMin) * 60000
           && c.depMs - best.depMs >= Math.max(gainMs, 60000));
         if (bold.length > 0) {
           const b = choose(bold, planBRelianceMin(typicalMin));
@@ -5615,7 +5615,7 @@ export default function TripPlanner() {
                     )}
                     <p className="text-xs text-muted-foreground border-t pt-2">
                       {safeAlt
-                        ? `Anbefalt fordi den går ${Math.round((ans.depMs - safeAlt.depMs) / 60000)} min senere og har god margin etter rutetiden (minst ${NO_DATA_MIN_SLACK_MIN} min før ${t(arrivalDeadline!)}).`
+                        ? `Anbefalt fordi den går ${Math.round((ans.depMs - safeAlt.depMs) / 60000)} min senere og etter rutetiden er fremme ${Math.round((arrivalDeadline! - new Date(p.expectedEndTime).getTime()) / 60000)} min før ${t(arrivalDeadline!)}.`
                         : r?.noData
                         ? "Ingen forslag med målinger for hele reisen rekker fram, så dette er rutetidene."
                         : arrivalDeadline != null

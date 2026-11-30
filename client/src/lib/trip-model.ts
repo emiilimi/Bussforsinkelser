@@ -376,6 +376,19 @@ export function planBRelianceMin(typicalTripMin: number): number {
 export const NO_DATA_MIN_SLACK_MIN = 12;
 export const NO_DATA_GAIN_SHARE = 0.1;
 
+/**
+ * Luft-kravet vokser med reisen: max(12 min, 10 % av typisk reisetid).
+ * Målt på 1,4 mill. bussturer 2.–29.11.2026 (docs/endestopp-slakk.md): lange
+ * ruter kommer oftere for tidlig, men halen vokser i minutter — mer enn 12
+ * min forsinket ved endestoppet skjer på 3,7 % av turene under 40 min og
+ * 15 % over 150 min. Med 10 % av reisetiden blir det 5 % også på de lange.
+ */
+export const NO_DATA_SLACK_SHARE = 0.1;
+
+export function noDataMinSlackMin(typicalTripMin: number): number {
+  return Math.max(NO_DATA_MIN_SLACK_MIN, NO_DATA_SLACK_SHARE * typicalTripMin);
+}
+
 export function median(xs: number[]): number {
   if (xs.length === 0) return 0;
   const s = [...xs].sort((a, b) => a - b);
