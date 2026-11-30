@@ -5517,7 +5517,10 @@ export default function TripPlanner() {
                 // «Fremme kl.»-søk: en SENERE avgang uten data som etter rutetiden
                 // rekker fristen. «Senere avganger er for risikable» stemte ikke da
                 // — vi vet ingenting om dem (Oslo S → Lillehammer fremme 16:00:
-                // F6 14:02 → 15:59 ble ikke nevnt, brukertest runde 6).
+                // F6 14:02 → 15:59 ble ikke nevnt, brukertest runde 6). Fra
+                // 2026-11-30 nevnes den ikke i egen setning («Senere etter
+                // rutetiden: …» sa lite, og kortet står rett under, merket «vi vet
+                // ikke hvor ofte») — bunnlinja sier bare at slike finnes.
                 const pDepMs = new Date(p.expectedStartTime).getTime();
                 const laterPats = arrivalDeadline != null
                   ? tripPatterns.filter((q) => new Date(q.expectedStartTime).getTime() > pDepMs)
@@ -5525,11 +5528,6 @@ export default function TripPlanner() {
                 const laterUnknown = laterPats
                   .filter((q) => arrOf(q) == null && new Date(q.expectedEndTime).getTime() <= arrivalDeadline!)
                   .sort((x, y) => new Date(y.expectedStartTime).getTime() - new Date(x.expectedStartTime).getTime())[0] ?? null;
-                const laterUnknownMissing = laterUnknown ? p80Reports.get(patternKey(laterUnknown))?.missing ?? [] : [];
-                const laterUnknownWhat = laterUnknown ? (() => {
-                  const l = laterUnknown.legs.find((x) => x.mode !== "foot");
-                  return l ? simpleLegName(l) : "gange";
-                })() : "";
                 const allLaterUnknown = laterPats.length > 0 && laterPats.every((q) => arrOf(q) == null);
                 const hasAir = p.legs.some((l) => l.mode === "air");
                 const pm = r?.pMakeAll;
@@ -5605,13 +5603,6 @@ export default function TripPlanner() {
                         {fasterMissing.length > 0 ? <> om {fasterMissing.join(", ")}</> : null} til å si hvor ofte den holder.
                       </p>
                     )}
-                    {laterUnknown && (
-                      <p className="text-sm text-amber-900 dark:text-amber-200">
-                        Senere etter rutetiden: kl. {formatTime(laterUnknown.expectedStartTime)} ({laterUnknownWhat}) er
-                        fremme {formatTime(laterUnknown.expectedEndTime)}, men vi har for lite data
-                        {laterUnknownMissing.length > 0 ? <> om {laterUnknownMissing.join(", ")}</> : null} til å si hvor ofte den holder.
-                      </p>
-                    )}
                     {refs.length > 0 && (
                       <p className="text-xs text-muted-foreground">
                         {refs.map((x) => referenceSentence(x)).join(" ")}
@@ -5633,8 +5624,8 @@ export default function TripPlanner() {
                           : allLaterUnknown
                             ? "Det er den seneste avgangen vi har nok data til å regne på."
                           : certainty === "high"
-                            ? "Valgt fordi senere avganger gir for stor risiko for en viktig avtale, og tidligere bare gir mer venting."
-                            : "Valgt som beste balanse: senere avganger er for risikable, og tidligere gir bare mer venting."
+                            ? `Valgt fordi senere avganger gir for stor risiko for en viktig avtale${laterUnknown ? " eller mangler data" : ""}, og tidligere bare gir mer venting.`
+                            : `Valgt som beste balanse: senere avganger er for risikable${laterUnknown ? " eller mangler data" : ""}, og tidligere gir bare mer venting.`
                         : later
                           ? <>Ingen kommer tryggere frem. Vil du heller dra senere, kan du dra kl. {formatTime(later.q.expectedStartTime)} ({laterWhat}) og likevel være fremme innen {t(later.a)} {how}.</>
                           : faster
