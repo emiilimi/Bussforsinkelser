@@ -700,14 +700,27 @@ function dedupePatterns(patterns: TripPattern[]): TripPattern[] {
 const EXTRA_TRANSFER_SLACKS = [300, 600];
 
 /**
- * Overgangstiden vi ber Entur om når brukeren ikke har valgt selv: 0, ikke
- * Enturs egne 2 min (2026-11-30). Vi vil se de knappe byttene også — vår
- * modell regner ut hvor ofte de faktisk går (historiske overgangs-gap +
- * gangtid) og sorterer bort dem som sjelden holder. Med 2 min forsvant
- * bytter som går nesten hver dag fordi bussen pleier å vente eller den andre
- * er sen. Ekstra-søkene over (5 og 10 min) kjører fortsatt i standardmodus.
+ * Knappe bytter (2026-11-30). Hovedsøket bruker Enturs egne 2 min, men et
+ * ekstra søk med 0 min finner bytter Entur ellers kaster — noen av dem holder
+ * nesten hver dag (bussen venter, eller den andre er sen), og gir raskere
+ * reise eller en annen rutekombinasjon. Slike forslag vises bare når vår
+ * modell sier at du rekker byttet minst TIGHT_MIN_P av dagene; resten skjules.
+ * Prøvd først: 0 min i hovedsøket — det ga kort med «ryker 10 av 10 dager»
+ * som bare var støy (Emilie, skjermbilde 30.11).
  */
-const DEFAULT_TRANSFER_SLACK = 0;
+const TIGHT_TRANSFER_SLACK = 0;
+const TIGHT_MIN_P = 0.8;
+
+/**
+ * Rekker du byttet sjeldnere enn dette, viser kortet reisen slik den
+ * realistisk blir — med neste avgang etter byttet (plan B) — og nevner den
+ * raskere som «med flaks». Under halvparten = du mister det oftere enn ikke.
+ */
+const LIKELY_MISS_BELOW = 0.5;
+
+/** Linjene i et forslag, i rekkefølge («5>3»): skiller rutekombinasjoner. */
+const lineSeq = (p: TripPattern) =>
+  p.legs.filter((l) => l.mode !== "foot").map((l) => l.line?.id ?? l.mode).join(">");
 
 /** Minutter til overs ved hvert bytte (rutetid, etter gange). */
 function transferMarginsMin(p: TripPattern): number[] {
@@ -734,7 +747,9 @@ function transferMarginsMin(p: TripPattern): number[] {
  *    samtidig, er fremme tidligere eller samtidig, og har minst like stor
  *    minste byttemargin.
  */
-function mergeSlackVariants(base: TripPattern[], extras: TripPattern[], arriveBy: boolean): TripPattern[] {
+function mergeSlackVariants(
+  base: TripPattern[], extras: TripPattern[], arriveBy: boolean, tightKeys: Set<string> = new Set(),
+): TripPattern[] {
   const info = (p: TripPattern) => ({
     dep: new Date(p.expectedStartTime).getTime(),
     arr: new Date(p.expectedEndTime).getTime(),
@@ -751,7 +766,12 @@ function mergeSlackVariants(base: TripPattern[], extras: TripPattern[], arriveBy
   const keep = all.filter((p, i) => {
     if (baseKeys.has(patternKey(p))) return true;
     const a = infos[i];
+    // Et knapt bytte (0 min-søket) kan være en annen rutekombinasjon som
+    // noen foretrekker (buss framfor bane) — det sammenlignes bare med
+    // forslag med samme linjer. Om det holder, avgjør modellen (TIGHT_MIN_P).
+    const tight = tightKeys.has(patternKey(p));
     return !all.some((q, j) => j !== i
+      && (!tight || lineSeq(q) === lineSeq(p))
       && infos[j].dep >= a.dep && infos[j].arr <= a.arr && infos[j].margin >= a.margin
       && (infos[j].dep > a.dep || infos[j].arr < a.arr || infos[j].margin > a.margin || j < i));
   });
@@ -3093,6 +3113,18 @@ function TripCard({
                 ? "text-amber-900 dark:text-amber-300 before:bg-amber-500"
                 : "text-red-800 dark:text-red-300 before:bg-red-600");
           const missCls = cn(dot, "text-amber-900 dark:text-amber-300 before:border-2 before:border-amber-500 underline decoration-dotted underline-offset-2");
+          // Mister du byttet oftere enn du rekker det, er reisen med neste
+          // avgang den realistiske: den vises som tidene, og den raskere
+          // nevnes som «med flaks» (Emilie 30.11: to merker som sa «ryker 5
+          // av 10» og «mister du byttet: fremme 10:52» var uoversiktlig).
+          const pMake = estimatedTimes.pMakeAll;
+          const likelyMiss = !!planBInfo && (estimatedTimes.assumedMiss || (pMake != null && pMake < LIKELY_MISS_BELOW));
+          const shownEndMs = likelyMiss ? planBInfo!.arrMs : new Date(pattern.expectedEndTime).getTime();
+          const shownDurSec = Math.round((shownEndMs - new Date(pattern.expectedStartTime).getTime()) / 1000);
+          const pbLate = !!planBInfo && deadlineMs != null && planBInfo.arrMs > deadlineMs;
+          const pbTip = planBInfo
+            ? `Mister du byttet, går ${planBInfo.label} kl. ${formatTime(new Date(planBInfo.depMs).toISOString())} (rutetid).`
+            : "";
           return (
             <div className="space-y-2">
               {recommended && (
@@ -3102,8 +3134,8 @@ function TripCard({
                 <div className="flex items-baseline gap-1.5 font-mono whitespace-nowrap">
                   <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(pattern.expectedStartTime)}</span>
                   <span className="text-xl text-muted-foreground" aria-label="til">–</span>
-                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(pattern.expectedEndTime)}</span>
-                  <span className="text-sm text-muted-foreground ml-1.5">{formatDuration(pattern.duration)}</span>
+                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(new Date(shownEndMs).toISOString())}</span>
+                  <span className="text-sm text-muted-foreground ml-1.5">{formatDuration(shownDurSec)}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   {expanded
@@ -3134,13 +3166,28 @@ function TripCard({
                 ) : (
                   <span className="text-muted-foreground">Vi vet ikke hvor ofte den holder – tidene er rutetider</span>
                 )}
-                {tw && estimatedTimes.pMakeAll != null && (
+                {likelyMiss ? (
+                  // Tidene over er med neste avgang; den raskere er bonusen.
+                  pMake == null || pMake >= 0.05 ? (
+                    <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
+                      tip={`${pbTip} Tidene over regner med den. ${pMake == null ? "Vi har ikke data om byttet." : transferBasisTitle(transferAnalysis.transfers)}`}>
+                      Med flaks fremme {formatTime(pattern.expectedEndTime)}
+                      {pMake != null ? ` – rekker byttet ca. ${Math.max(1, Math.round(pMake * 10))} av 10 dager` : " – vi har ikke data om byttet"}
+                    </TipBadge>
+                  ) : null
+                ) : tw && pMake != null && planBInfo && tw.tone !== "good" ? (
+                  // Risiko og konsekvens i ÉN linje, ikke to merker.
+                  <TipBadge className={cn(toneCls(pbLate ? "bad" : "warn"), "underline decoration-dotted underline-offset-2")}
+                    tip={`${pbTip} ${transferBasisTitle(transferAnalysis.transfers)}`}>
+                    {tw.text.replace(/^Stramt bytte – ryker/, "Byttet ryker")} – da fremme {formatTime(new Date(planBInfo.arrMs).toISOString())}
+                  </TipBadge>
+                ) : tw && pMake != null ? (
                   <TipBadge className={cn(toneCls(tw.tone), "underline decoration-dotted underline-offset-2")} tip={transferBasisTitle(transferAnalysis.transfers)}>
                     {tw.text}
                     {transferAnalysis.transfers.some((t) => t.model.basis === "marginal" || t.model.basis === "blend") && " (anslått)"}
                   </TipBadge>
-                )}
-                {estimatedTimes.pMakeAll == null && transferAnalysis.hasTransfers && gapMap && (
+                ) : null}
+                {estimatedTimes.pMakeAll == null && !likelyMiss && transferAnalysis.hasTransfers && gapMap && (
                   <TipBadge className={missCls} tip="Vi har verken målinger av byttet eller av linjen du kommer med. Regnet som om du mister det, når vi vet når neste avgang går.">
                     Mangler data om byttet
                   </TipBadge>
@@ -3156,11 +3203,8 @@ function TripCard({
                     {r.name}: tall fra {r.source.split(",")[0]}
                   </TipBadge>
                 ))}
-                {planBInfo && (!tw || tw.tone !== "good" || estimatedTimes.pMakeAll == null) && (
-                  <TipBadge className={cn(
-                      "underline decoration-dotted underline-offset-2",
-                      deadlineMs != null && planBInfo.arrMs > deadlineMs ? toneCls("warn") : toneCls("good"),
-                    )} tip={`Mister du byttet, går ${planBInfo.label} kl. ${formatTime(new Date(planBInfo.depMs).toISOString())} (rutetid).`}>
+                {planBInfo && !likelyMiss && !tw && (
+                  <TipBadge className={cn("underline decoration-dotted underline-offset-2", toneCls(pbLate ? "warn" : "good"))} tip={pbTip}>
                     Mister du byttet: fremme ca. {formatTime(new Date(planBInfo.arrMs).toISOString())}
                   </TipBadge>
                 )}
@@ -3825,6 +3869,19 @@ export default function TripPlanner() {
   // ankomst med NESTE avgang fra byttestedet — se plan B-effekten lenger ned.
   // undefined = ikke hentet ennå, null = fant ingen.
   const [planB, setPlanB] = useState<Map<string, PlanBInfo | null>>(new Map());
+  // Knappe bytter fra 0 min-søket, og de av dem som (ennå) ikke er godkjent:
+  // regnes ut som alle andre kort, men vises først når modellen sier at
+  // byttet holder minst TIGHT_MIN_P av dagene.
+  const [tightKeys, setTightKeys] = useState<Set<string>>(new Set());
+  const hiddenTight = useMemo(() => {
+    const out = new Set<string>();
+    for (const k of Array.from(tightKeys)) {
+      const r = p80Reports.get(k);
+      const ok = r && !r.pending && !r.assumedMiss && r.pMakeAll != null && r.pMakeAll >= TIGHT_MIN_P;
+      if (!ok) out.add(k);
+    }
+    return out;
+  }, [tightKeys, p80Reports]);
   const { safestKey, safeVerdict } = useMemo(() => {
     const none = { safestKey: null as string | null, safeVerdict: null as null | { kind: "latest" | "none"; depMs?: number; arrMs?: number } };
     if (tripPatterns.length < (arrivalDeadline != null ? 1 : 2)) return none;
@@ -3832,6 +3889,7 @@ export default function TripPlanner() {
     for (const p of tripPatterns) {
       const r = p80Reports.get(patternKey(p));
       if (!r || r.pending) return none;
+      if (hiddenTight.has(patternKey(p))) continue;
       // Vent på plan B der kortet ba om den (samme regel som enkel visning).
       if (needsPlanB(p, r) && !planB.has(patternKey(p))) return none;
       if (planB.has(patternKey(p)) && !r.hasPlanB) return none;
@@ -3847,7 +3905,7 @@ export default function TripPlanner() {
     if (ready.length < 2) return none;
     const best = ready.reduce((a, b) => (b.arrMs < a.arrMs ? b : a));
     return { safestKey: best.k, safeVerdict: null };
-  }, [tripPatterns, p80Reports, arrivalDeadline, planB]);
+  }, [tripPatterns, p80Reports, arrivalDeadline, planB, hiddenTight]);
   const displayOrder = useMemo(() => {
     const idx = tripPatterns.map((_, i) => i);
     if (sortMode !== "safe") return idx;
@@ -4115,6 +4173,7 @@ export default function TripPlanner() {
       const k = patternKey(p);
       const r = p80Reports.get(k);
       if (!r || r.pending) return;
+      if (hiddenTight.has(k)) { done++; return; }
       // Venter på reserven, eller på at kortet har regnet den inn.
       if (needsPlanB(p, r) && !planB.has(k)) return;
       if (planB.has(k) && !r.hasPlanB) return;
@@ -4152,7 +4211,7 @@ export default function TripPlanner() {
     if (known.length === 0) return { kind: "no-data" } as Ans;
     const best = known.reduce((a, b) => (b.arrMs! < a.arrMs! || (b.arrMs === a.arrMs && b.depMs > a.depMs) ? b : a));
     return { kind: "pick", ...best } as Ans;
-  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB]);
+  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB, hiddenTight]);
 
   // For revisjonen (pipeline/replay_trips.py --app): appens valg og
   // sannsynligheter i en form skriptet kan sammenligne med avspillingen.
@@ -4388,15 +4447,15 @@ export default function TripPlanner() {
       // så svaret kommer ikke senere. Bare ved nytt søk med standard margin —
       // har brukeren valgt margin selv, eller blar i tid, brukes den alene.
       const extraSearches = !opts?.cursor && userSlack === undefined
-        ? EXTRA_TRANSFER_SLACKS.map((slack) =>
+        ? [...EXTRA_TRANSFER_SLACKS, TIGHT_TRANSFER_SLACK].map((slack) =>
             apiRequest("POST", "/api/trip", { ...tripBody, transferSlack: slack, numTripPatterns: 8 })
               .then((r) => r.json())
-              .then((d) => withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]))
-              .catch(() => [] as TripPattern[]))
+              .then((d) => ({ slack, ps: withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]) }))
+              .catch(() => ({ slack, ps: [] as TripPattern[] })))
         : [];
       const tripRes = await apiRequest("POST", "/api/trip", {
         ...tripBody,
-        transferSlack: userSlack ?? DEFAULT_TRANSFER_SLACK,
+        transferSlack: userSlack,
         numTripPatterns: 12, // hoytt tall -> Entur beregner dynamisk searchWindow riktig
         // Ved paginering overstyrer cursoren dateTime/searchWindow hos Entur
         pageCursor: opts?.cursor,
@@ -4417,8 +4476,13 @@ export default function TripPlanner() {
 
       const trip = tripData?.data?.trip;
       const basePatterns: TripPattern[] = withFlightCodes(trip?.tripPatterns ?? []);
-      const extras = (await Promise.all(extraSearches)).flat();
-      const patterns = extras.length > 0 ? mergeSlackVariants(basePatterns, extras, !!arriveBy) : basePatterns;
+      const extraRes = await Promise.all(extraSearches);
+      const extras = extraRes.flatMap((x) => x.ps);
+      // Forslag som BARE 0 min-søket fant: de knappe byttene (se TIGHT_MIN_P).
+      const roomy = new Set([...basePatterns, ...extraRes.filter((x) => x.slack !== TIGHT_TRANSFER_SLACK).flatMap((x) => x.ps)].map(patternKey));
+      const tightOnly = new Set(extraRes.filter((x) => x.slack === TIGHT_TRANSFER_SLACK)
+        .flatMap((x) => x.ps).map(patternKey).filter((k) => !roomy.has(k)));
+      const patterns = extras.length > 0 ? mergeSlackVariants(basePatterns, extras, !!arriveBy, tightOnly) : basePatterns;
       const cursors = {
         prev: (trip?.previousPageCursor as string | undefined) ?? null,
         next: (trip?.nextPageCursor as string | undefined) ?? null,
@@ -4433,7 +4497,7 @@ export default function TripPlanner() {
       // dessuten en nesten-duplikat av persentil-spørringen: to fulle skann
       // av samme datasett på én DuckDB-worker, der denne kun ga snitt-tall
       // som brukes som *fallback* når persentilene mangler.
-      return { patterns, cursors, deadlineMs: arriveBy ? localDate.getTime() : null };
+      return { patterns, cursors, deadlineMs: arriveBy ? localDate.getTime() : null, tightOnly };
     },
     onSuccess: (data, variables) => {
       const dir = variables?.dir;
@@ -4446,6 +4510,7 @@ export default function TripPlanner() {
         setPageCursors((pc) => ({ prev: pc.prev, next: data.cursors.next }));
       } else {
         setTripPatterns(data.patterns);
+        setTightKeys(data.tightOnly);
         setPageCursors(data.cursors);
         setLockedAnchor(anchorCandidateRef.current);
         setArrivalDeadline(data.deadlineMs);
@@ -4947,9 +5012,8 @@ export default function TripPlanner() {
                         Minste byttetid <strong>Entur</strong> godtar når de setter sammen
                         reiseforslag. Sendes til Journey Planner API-et og endrer{" "}
                         <strong>hvilke reiser du får opp</strong> — høyere verdi gir færre, men
-                        romsligere overganger. Standard er 0: da får vi også de knappe byttene,
-                        og vår egen modell regner ut hvor ofte de holder og sorterer bort de
-                        som sjelden gjør det.
+                        romsligere overganger. Standard er Enturs 2 min, pluss knappere bytter
+                        som vår modell sier at du rekker minst 8 av 10 dager.
                       </InfoTip>
                     </Label>
                     <Select value={transferSlack} onValueChange={setTransferSlack}>
@@ -4957,10 +5021,10 @@ export default function TripPlanner() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="default">Standard (0 min)</SelectItem>
+                        <SelectItem value="default">Standard (2 min)</SelectItem>
+                        <SelectItem value="0">0 sek (alle bytter)</SelectItem>
                         <SelectItem value="30">30 sek</SelectItem>
                         <SelectItem value="60">1 min</SelectItem>
-                        <SelectItem value="120">2 min (Enturs standard)</SelectItem>
                         <SelectItem value="180">3 min</SelectItem>
                         <SelectItem value="300">5 min (trygt)</SelectItem>
                         <SelectItem value="600">10 min (ekstra trygt)</SelectItem>
@@ -5199,7 +5263,7 @@ export default function TripPlanner() {
                 // F6 14:02 → 15:59 ble ikke nevnt, brukertest runde 6).
                 const pDepMs = new Date(p.expectedStartTime).getTime();
                 const laterPats = arrivalDeadline != null
-                  ? tripPatterns.filter((q) => new Date(q.expectedStartTime).getTime() > pDepMs)
+                  ? tripPatterns.filter((q) => !hiddenTight.has(patternKey(q)) && new Date(q.expectedStartTime).getTime() > pDepMs)
                   : [];
                 const laterUnknown = laterPats
                   .filter((q) => arrOf(q) == null && new Date(q.expectedEndTime).getTime() <= arrivalDeadline!)
@@ -5233,10 +5297,19 @@ export default function TripPlanner() {
                           : null}
                       {tw && !ans.viaPlanB && <> {tw.text}{tw.tone === "good" ? "." : " – det er regnet med."}</>}
                     </p>
-                    {ans.viaPlanB && pb && (
+                    {ans.viaPlanB && pb && (pm == null || pm < LIKELY_MISS_BELOW) ? (
+                      // Byttet ryker oftere enn ikke: si det som det er.
+                      <p className="text-[15px] leading-snug">
+                        Regn med at du tar {pb.label} kl. {t(pb.depMs)} – da er du fremme ca. {t(pb.arrMs)}
+                        {arrivalDeadline != null ? (pbInTime ? ", i god tid." : ", som er for sent – det er regnet med over.") : "."}
+                        {pm != null && pm >= 0.05 && <> Med flaks rekker du byttet før (ca. {Math.max(1, Math.round(pm * 10))} av 10 dager) og er fremme {t(new Date(p.expectedEndTime).getTime())}.</>}
+                      </p>
+                    ) : ans.viaPlanB && pb && (
                       <p className="text-[15px] leading-snug">
                         {pm == null ? "Vi har ikke data om byttet" : tw ? tw.text : "Byttet er usikkert"}
-                        {pbInTime ? ". Og mister du det, er det ikke så farlig:" : ". Mister du det,"} {pb.label} går kl. {t(pb.depMs)}, og da er du fremme ca. {t(pb.arrMs)}
+                        {pbInTime
+                          ? <>. Og mister du det, er det ikke så farlig: {pb.label} går kl. {t(pb.depMs)}</>
+                          : <>. Mister du det, går {pb.label} kl. {t(pb.depMs)}</>}, og da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
                       </p>
                     )}
@@ -5395,13 +5468,18 @@ export default function TripPlanner() {
                 {tripMutation.isPending ? "Leter..." : "Tidligere avganger"}
               </Button>
             )}
-            {(simple ? simpleOrder : displayOrder).map((i, pos) => {
+            {(() => {
+              const order = simple ? simpleOrder : displayOrder;
+              const shown = order.filter((i) => !hiddenTight.has(patternKey(tripPatterns[i])));
+              return [...shown, ...order.filter((i) => hiddenTight.has(patternKey(tripPatterns[i])))];
+            })().map((i, pos) => {
               const pattern = tripPatterns[i];
               const pk = patternKey(pattern);
               // Enkel visning viser tre kort, men ALLE må monteres: det er
               // kortene som regner ut og rapporterer ankomsttidene anbefalingen
-              // velger mellom. De øvrige skjules bare.
-              const hiddenInSimple = simple && !showAllSimple && pos >= 3;
+              // velger mellom. De øvrige skjules bare — også knappe bytter
+              // som ikke holder (hiddenTight), som alltid ligger bakerst.
+              const hiddenInSimple = hiddenTight.has(pk) || (simple && !showAllSimple && pos >= 3);
               return (
               <div key={pk} className={hiddenInSimple ? "hidden" : undefined}>
               <TripCard
@@ -5458,13 +5536,13 @@ export default function TripPlanner() {
               </div>
               );
             })}
-            {simple && !showAllSimple && tripPatterns.length > 3 && (
+            {simple && !showAllSimple && tripPatterns.length - hiddenTight.size > 3 && (
               <Button variant="outline" size="sm" className="w-full" onClick={() => setShowAllSimple(true)}>
                 <ChevronDown className="h-4 w-4 mr-1.5" />
-                Vis {tripPatterns.length - 3} andre forslag
+                Vis {tripPatterns.length - hiddenTight.size - 3} andre forslag
               </Button>
             )}
-            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length <= 3) && (
+            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length - hiddenTight.size <= 3) && (
               <Button
                 variant="outline"
                 size="sm"

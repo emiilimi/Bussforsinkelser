@@ -5,20 +5,41 @@
 
 **Sist oppdatert**: 2026-11-30
 
-## Endringslogg — 2026-11-30: overgangstid 0 som standard (`feat/reise-modell`)
+## Endringslogg — 2026-11-30: knappe bytter og «med flaks» (`feat/reise-modell`)
 
-Hovedsøket ber nå Entur om `transferSlack: 0` (`DEFAULT_TRANSFER_SLACK` i
-`trip-planner.tsx`) i stedet for Enturs egne 120 s. Emilies begrunnelse: vår
-modell regner ut hvor ofte et bytte faktisk holder (historiske overgangs-gap
-+ gangtid + overgangsmargin) og sorterer bort de usannsynlige — da bør vi
-ikke la Entur kaste de knappe byttene før vi får sett dem. Ekstra-søkene på
-5 og 10 min (`EXTRA_TRANSFER_SLACKS`) kjører fortsatt når brukeren ikke har
-valgt selv. Verifisert: hovedsøk 0, ekstra-søk 300/600, alle 200 OK;
-`test-live.ts` 13/13.
+**Første forsøk (`40ff2eb`, erstattet samme dag):** 0 min overgangstid i
+hovedsøket. Emilie (skjermbilde): kortene ble uoversiktlige — «Stramt bytte –
+ryker ca. 5 av 10 dager», «Mister du byttet: fremme 10:52» og et kort med
+«ryker 10 av 10 dager», alt som egne merker.
 
-Valget «-1 min (sprinter)» er fjernet: proxyen (`functions/api/trip.ts`)
-klemmer `transferSlack` til [0, 3600], så det har alltid gitt 0. «0 sek» er
-nå standardvalget; «2 min (Enturs standard)» er lagt til.
+**Nå:**
+- Hovedsøket bruker igjen Enturs 2 min. Et **ekstra søk med 0 min**
+  (`TIGHT_TRANSFER_SLACK`) går parallelt med 5/10 min-søkene. Forslag som
+  BARE det fant (`tightKeys`), regnes ut som alle andre, men vises først når
+  modellen sier at byttet holder minst 8 av 10 dager (`TIGHT_MIN_P`).
+  Til da (og ellers) er de skjult, teller ikke i «Vis N andre forslag», og
+  kan ikke bli anbefalt. I sammenslåingen sammenlignes et knapt forslag bare
+  med forslag med samme linjer, så en annen rutekombinasjon (buss framfor
+  bane) overlever og vurderes på egen hånd.
+- **Byttet ryker oftere enn ikke** (`LIKELY_MISS_BELOW` 0,5, eller ingen data
+  om byttet) og plan B finnes: kortet viser reisen med neste avgang som tidene
+  («19:27 – 21:11»), og den raskere som én dempet linje: «Med flaks fremme
+  20:11 – rekker byttet ca. 1 av 10 dager» (utelatt under 0,5 av 10).
+  Svaret sier «Regn med at du tar buss 70 kl. 21:00 …».
+- **Byttet ryker av og til** (0,5–0,9): risiko og konsekvens i ÉN linje —
+  «Byttet ryker ca. 3 av 10 dager – da fremme 11:10» — ikke to merker.
+- Ordstilling rettet: «Mister du det, går buss 70 kl. 21:00» (var «Mister du
+  det, buss 70 går»).
+- «-1 min (sprinter)» er fjernet fra filteret (proxyen klemte den til 0);
+  «0 sek (alle bytter)» gir alle knappe bytter uten 8/10-filteret.
+
+Verifisert: Kringsjå → Mortensrud (fremme 11:05, 1.12) — 16 forslag, ingen
+knappe som holdt, ingenting ekstra vist; Lyderhornsveien → Øvsttun (fremme
+20:15) — 19:27-kortet viser 21:11 og «med flaks 20:11». `test-live.ts` 13/13.
+
+**Ikke løst:** mange nesten like forslag (samme linjer, tre bytte-varianter
+per avgang ga 16 kort for Kringsjå → Mortensrud). Bør slås sammen til ett kort
+per avgang med det beste byttet.
 
 ## Endringslogg — 2026-11-29: nytt visuelt uttrykk i reiseplanleggeren (`feat/reise-modell`)
 
