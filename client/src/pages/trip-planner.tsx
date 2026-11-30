@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { BusLoading } from "@/components/bus-loading";
 import { SectionLabel, StopRow } from "@/components/stop-picker";
-import { cn } from "@/lib/utils";
+import { cn, formatStopName } from "@/lib/utils";
 import { computeDayType, DAY_TYPE_LABELS } from "@/lib/day-type";
 import { InfoTip } from "@/components/info-tip";
 import { TapTip } from "@/components/tap-tip";
@@ -562,9 +562,29 @@ function describeTripSimple(p: TripPattern): string {
 }
 
 /** Reserve når du mister et bytte: planlagt ankomst med neste avgang. */
-type PlanBInfo = { arrMs: number; depMs: number; label: string };
+/** Reserven når du mister et bytte: neste avgang derfra — eller å gå, når
+ *  det er raskere (2026-11-30: Nesttun → Øvsttun, 70-bussen går hver time). */
+type PlanBInfo = { arrMs: number; depMs: number; label: string; walk?: boolean; from?: string };
+
+/** «går buss 70 kl. 21:00» / «går du fra Nesttun (22 min)». */
+function planBGoes(pb: PlanBInfo): string {
+  if (pb.walk) return `går du fra ${pb.from ?? "byttestedet"} (${Math.round((pb.arrMs - pb.depMs) / 60000)} min)`;
+  return `går ${pb.label} kl. ${formatTime(new Date(pb.depMs).toISOString())}`;
+}
 
 /** Byttene i et reiseforslag: indeksen til legget du bytter TIL. */
+/** Luftlinje i meter. */
+function crowMeters(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const r = Math.PI / 180;
+  const x = (bLng - aLng) * r * Math.cos(((aLat + bLat) / 2) * r);
+  const y = (bLat - aLat) * r;
+  return Math.sqrt(x * x + y * y) * 6_371_000;
+}
+/** Reserven spør også om å gå hele veien når byttestedet er nærmere enn dette
+ *  (luftlinje til siste holdeplass) — ~35–40 min gange. Lenger unna lønner det
+ *  seg nesten aldri, og vi sparer kallet. */
+const PLAN_B_WALK_MAX_M = 2500;
+
 function transferTargetLegs(p: TripPattern): number[] {
   const transit = p.legs.map((l, i) => (l.mode !== "foot" ? i : -1)).filter((i) => i >= 0);
   return transit.slice(1);
@@ -697,19 +717,45 @@ function dedupePatterns(patterns: TripPattern[]): TripPattern[] {
  * Forslagene slås sammen, og vår egen modell velger. Målt med
  * `pipeline/replay_trips.py`.
  */
-const EXTRA_TRANSFER_SLACKS = [300, 600];
+const EXTRA_TRANSFER_SLACKS = [300];
 
 /**
- * Knappe bytter (2026-11-30). Hovedsøket bruker Enturs egne 2 min, men et
- * ekstra søk med 0 min finner bytter Entur ellers kaster — noen av dem holder
- * nesten hver dag (bussen venter, eller den andre er sen), og gir raskere
- * reise eller en annen rutekombinasjon. Slike forslag vises bare når vår
- * modell sier at du rekker byttet minst TIGHT_MIN_P av dagene; resten skjules.
- * Prøvd først: 0 min i hovedsøket — det ga kort med «ryker 10 av 10 dager»
- * som bare var støy (Emilie, skjermbilde 30.11).
+ * Når trengs ekstra-søket? (2026-11-30, avspilling av 10 søk mot faktiske
+ * forsinkelser, 80 % og 95 %: `pipeline/replay_trips.py`.)
+ *  - 300 s endret beste valg i 3 av 10 (Lyderhornsveien, Bergen busstasjon,
+ *    Blindern) — alle hadde et bytte i hovedsvaret med < 4 min margin.
+ *  - 600 s ga aldri noe 300 s ikke ga → fjernet.
+ *  - 0 s endret aldri beste valg → bare i «knappe bytter»-modus.
+ * Så: 300-søket kjøres bare når hovedsvaret har et bytte med mindre margin
+ * enn dette. Uten bytter, eller med romslige bytter, er ett søk nok.
+ */
+const SAFER_SEARCH_IF_MARGIN_BELOW = 4;
+/** Svaret i tekst over kortene (standard), eller bare kortene — huskes per
+ *  nettleser (Emilie 30.11: noen vil bare se reisekortet). */
+const ANSWER_TEXT_KEY = "sentur_svar_tekst";
+function readAnswerTextPref(): boolean {
+  try { return localStorage.getItem(ANSWER_TEXT_KEY) !== "0"; } catch { return true; }
+}
+function writeAnswerTextPref(on: boolean) {
+  try { localStorage.setItem(ANSWER_TEXT_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
+}
+const RISKY_KEY = "sentur_knappe_bytter";
+function readRiskyPref(): boolean {
+  try { return localStorage.getItem(RISKY_KEY) === "1"; } catch { return false; }
+}
+function writeRiskyPref(on: boolean) {
+  try { localStorage.setItem(RISKY_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
+}
+
+/**
+ * «Knappe bytter» (valg under Flere filtre, husket i nettleseren): et ekstra
+ * søk med 0 min finner bytter Entur ellers kaster, og kortene nevner den
+ * raskere reisen du rekker «med flaks». Av som standard — 0 min-søket endret
+ * aldri beste valg i avspillingen, og tallene er mest for de spesielt
+ * interesserte (Emilie 30.11: «jeg vil gjerne se dem, folk flest kanskje ikke»).
+ * Prøvd først: 0 min i hovedsøket for alle — kort med «ryker 10 av 10 dager».
  */
 const TIGHT_TRANSFER_SLACK = 0;
-const TIGHT_MIN_P = 0.8;
 
 /**
  * Rekker du byttet sjeldnere enn dette, viser kortet reisen slik den
@@ -2551,6 +2597,7 @@ function TripCard({
   recommended = false,
   deadlineMs = null,
   planB: planBInfo,
+  risky = false,
 }: {
   pattern: TripPattern;
   index: number;
@@ -2587,6 +2634,8 @@ function TripCard({
   deadlineMs?: number | null;
   /** Enkel visning: neste avgang hvis du mister byttet (undefined = ikke hentet). */
   planB?: PlanBInfo | null;
+  /** «Knappe bytter»: nevn den raskere reisen du rekker med flaks. */
+  risky?: boolean;
 }) {
   // Hvilket legg som viser "andre avganger"-panelet
   const [altOpenLeg, setAltOpenLeg] = useState<number | null>(null);
@@ -3123,7 +3172,7 @@ function TripCard({
           const shownDurSec = Math.round((shownEndMs - new Date(pattern.expectedStartTime).getTime()) / 1000);
           const pbLate = !!planBInfo && deadlineMs != null && planBInfo.arrMs > deadlineMs;
           const pbTip = planBInfo
-            ? `Mister du byttet, går ${planBInfo.label} kl. ${formatTime(new Date(planBInfo.depMs).toISOString())} (rutetid).`
+            ? `Mister du byttet, ${planBGoes(planBInfo)}${planBInfo.walk ? "" : " (rutetid)"}.`
             : "";
           return (
             <div className="space-y-2">
@@ -3167,8 +3216,9 @@ function TripCard({
                   <span className="text-muted-foreground">Vi vet ikke hvor ofte den holder – tidene er rutetider</span>
                 )}
                 {likelyMiss ? (
-                  // Tidene over er med neste avgang; den raskere er bonusen.
-                  pMake == null || pMake >= 0.05 ? (
+                  // Tidene over er med neste avgang; den raskere er bonusen —
+                  // nevnes bare for dem som har slått på «knappe bytter».
+                  risky && (pMake == null || pMake >= 0.05) ? (
                     <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
                       tip={`${pbTip} Tidene over regner med den. ${pMake == null ? "Vi har ikke data om byttet." : transferBasisTitle(transferAnalysis.transfers)}`}>
                       Med flaks fremme {formatTime(pattern.expectedEndTime)}
@@ -3183,8 +3233,9 @@ function TripCard({
                   </TipBadge>
                 ) : tw && pMake != null ? (
                   <TipBadge className={cn(toneCls(tw.tone), "underline decoration-dotted underline-offset-2")} tip={transferBasisTitle(transferAnalysis.transfers)}>
+                    {/* Ingen «(anslått)» her (Emilie 30.11: utydelig) — hva tallet
+                        bygger på står i forklaringen man får ved å trykke. */}
                     {tw.text}
-                    {transferAnalysis.transfers.some((t) => t.model.basis === "marginal" || t.model.basis === "blend") && " (anslått)"}
                   </TipBadge>
                 ) : null}
                 {estimatedTimes.pMakeAll == null && !likelyMiss && transferAnalysis.hasTransfers && gapMap && (
@@ -3855,6 +3906,10 @@ export default function TripPlanner() {
   const [simple, setSimpleState] = useState<boolean>(() => readSimplePref());
   const setSimple = (on: boolean) => { setSimpleState(on); writeSimplePref(on); };
   const [certainty, setCertainty] = useState<Certainty>("normal");
+  const [risky, setRiskyState] = useState(readRiskyPref);
+  const setRisky = (on: boolean) => { setRiskyState(on); writeRiskyPref(on); };
+  const [answerText, setAnswerTextState] = useState(readAnswerTextPref);
+  const setAnswerText = (on: boolean) => { setAnswerTextState(on); writeAnswerTextPref(on); };
   const [showAllSimple, setShowAllSimple] = useState(false);
   const [showMethod, setShowMethod] = useState(false);
   // «Når må jeg gå?»: ved ankomst-søk (arriveBy) er fristen søketidspunktet.
@@ -3869,19 +3924,7 @@ export default function TripPlanner() {
   // ankomst med NESTE avgang fra byttestedet — se plan B-effekten lenger ned.
   // undefined = ikke hentet ennå, null = fant ingen.
   const [planB, setPlanB] = useState<Map<string, PlanBInfo | null>>(new Map());
-  // Knappe bytter fra 0 min-søket, og de av dem som (ennå) ikke er godkjent:
-  // regnes ut som alle andre kort, men vises først når modellen sier at
-  // byttet holder minst TIGHT_MIN_P av dagene.
-  const [tightKeys, setTightKeys] = useState<Set<string>>(new Set());
-  const hiddenTight = useMemo(() => {
-    const out = new Set<string>();
-    for (const k of Array.from(tightKeys)) {
-      const r = p80Reports.get(k);
-      const ok = r && !r.pending && !r.assumedMiss && r.pMakeAll != null && r.pMakeAll >= TIGHT_MIN_P;
-      if (!ok) out.add(k);
-    }
-    return out;
-  }, [tightKeys, p80Reports]);
+
   const { safestKey, safeVerdict } = useMemo(() => {
     const none = { safestKey: null as string | null, safeVerdict: null as null | { kind: "latest" | "none"; depMs?: number; arrMs?: number } };
     if (tripPatterns.length < (arrivalDeadline != null ? 1 : 2)) return none;
@@ -3889,7 +3932,6 @@ export default function TripPlanner() {
     for (const p of tripPatterns) {
       const r = p80Reports.get(patternKey(p));
       if (!r || r.pending) return none;
-      if (hiddenTight.has(patternKey(p))) continue;
       // Vent på plan B der kortet ba om den (samme regel som enkel visning).
       if (needsPlanB(p, r) && !planB.has(patternKey(p))) return none;
       if (planB.has(patternKey(p)) && !r.hasPlanB) return none;
@@ -3905,7 +3947,7 @@ export default function TripPlanner() {
     if (ready.length < 2) return none;
     const best = ready.reduce((a, b) => (b.arrMs < a.arrMs ? b : a));
     return { safestKey: best.k, safeVerdict: null };
-  }, [tripPatterns, p80Reports, arrivalDeadline, planB, hiddenTight]);
+  }, [tripPatterns, p80Reports, arrivalDeadline, planB]);
   const displayOrder = useMemo(() => {
     const idx = tripPatterns.map((_, i) => i);
     if (sortMode !== "safe") return idx;
@@ -4173,7 +4215,6 @@ export default function TripPlanner() {
       const k = patternKey(p);
       const r = p80Reports.get(k);
       if (!r || r.pending) return;
-      if (hiddenTight.has(k)) { done++; return; }
       // Venter på reserven, eller på at kortet har regnet den inn.
       if (needsPlanB(p, r) && !planB.has(k)) return;
       if (planB.has(k) && !r.hasPlanB) return;
@@ -4211,7 +4252,7 @@ export default function TripPlanner() {
     if (known.length === 0) return { kind: "no-data" } as Ans;
     const best = known.reduce((a, b) => (b.arrMs! < a.arrMs! || (b.arrMs === a.arrMs && b.depMs > a.depMs) ? b : a));
     return { kind: "pick", ...best } as Ans;
-  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB, hiddenTight]);
+  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB]);
 
   // For revisjonen (pipeline/replay_trips.py --app): appens valg og
   // sannsynligheter i en form skriptet kan sammenligne med avspillingen.
@@ -4443,16 +4484,15 @@ export default function TripPlanner() {
         maximumTransfers: maxTransfers !== "any" ? parseInt(maxTransfers) : undefined,
         wheelchairAccessible: wheelchairAccessible || undefined,
       };
-      // Ekstra-søkene (EXTRA_TRANSFER_SLACKS) går parallelt med hovedsøket,
-      // så svaret kommer ikke senere. Bare ved nytt søk med standard margin —
-      // har brukeren valgt margin selv, eller blar i tid, brukes den alene.
-      const extraSearches = !opts?.cursor && userSlack === undefined
-        ? [...EXTRA_TRANSFER_SLACKS, TIGHT_TRANSFER_SLACK].map((slack) =>
-            apiRequest("POST", "/api/trip", { ...tripBody, transferSlack: slack, numTripPatterns: 8 })
-              .then((r) => r.json())
-              .then((d) => ({ slack, ps: withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]) }))
-              .catch(() => ({ slack, ps: [] as TripPattern[] })))
-        : [];
+      // Ekstra-søk bare ved nytt søk med standard margin — har brukeren valgt
+      // margin selv, eller blar i tid, brukes den alene.
+      const extraSearch = (slack: number) =>
+        apiRequest("POST", "/api/trip", { ...tripBody, transferSlack: slack, numTripPatterns: 8 })
+          .then((r) => r.json())
+          .then((d) => ({ slack, ps: withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]) }))
+          .catch(() => ({ slack, ps: [] as TripPattern[] }));
+      // 0 min-søket avhenger ikke av hovedsvaret og går parallelt med det.
+      const tightSearch = !opts?.cursor && userSlack === undefined && risky ? [extraSearch(TIGHT_TRANSFER_SLACK)] : [];
       const tripRes = await apiRequest("POST", "/api/trip", {
         ...tripBody,
         transferSlack: userSlack,
@@ -4476,9 +4516,15 @@ export default function TripPlanner() {
 
       const trip = tripData?.data?.trip;
       const basePatterns: TripPattern[] = withFlightCodes(trip?.tripPatterns ?? []);
-      const extraRes = await Promise.all(extraSearches);
+      // Tryggere-søket (300 s) bare når hovedsvaret har et knapt bytte — se
+      // SAFER_SEARCH_IF_MARGIN_BELOW. Det koster et ekstra Entur-kall og
+      // ~1 s, men bare der det kan endre svaret.
+      const needsSafer = !opts?.cursor && userSlack === undefined
+        && basePatterns.some((q) => transferMarginsMin(q).some((m) => m < SAFER_SEARCH_IF_MARGIN_BELOW));
+      const extraRes = await Promise.all([...tightSearch, ...(needsSafer ? EXTRA_TRANSFER_SLACKS.map(extraSearch) : [])]);
       const extras = extraRes.flatMap((x) => x.ps);
-      // Forslag som BARE 0 min-søket fant: de knappe byttene (se TIGHT_MIN_P).
+      // Forslag som BARE 0 min-søket fant: knappe bytter. Slås ikke ut av
+      // tryggere forslag med en annen rutekombinasjon (mergeSlackVariants).
       const roomy = new Set([...basePatterns, ...extraRes.filter((x) => x.slack !== TIGHT_TRANSFER_SLACK).flatMap((x) => x.ps)].map(patternKey));
       const tightOnly = new Set(extraRes.filter((x) => x.slack === TIGHT_TRANSFER_SLACK)
         .flatMap((x) => x.ps).map(patternKey).filter((k) => !roomy.has(k)));
@@ -4497,7 +4543,7 @@ export default function TripPlanner() {
       // dessuten en nesten-duplikat av persentil-spørringen: to fulle skann
       // av samme datasett på én DuckDB-worker, der denne kun ga snitt-tall
       // som brukes som *fallback* når persentilene mangler.
-      return { patterns, cursors, deadlineMs: arriveBy ? localDate.getTime() : null, tightOnly };
+      return { patterns, cursors, deadlineMs: arriveBy ? localDate.getTime() : null };
     },
     onSuccess: (data, variables) => {
       const dir = variables?.dir;
@@ -4510,7 +4556,6 @@ export default function TripPlanner() {
         setPageCursors((pc) => ({ prev: pc.prev, next: data.cursors.next }));
       } else {
         setTripPatterns(data.patterns);
-        setTightKeys(data.tightOnly);
         setPageCursors(data.cursors);
         setLockedAnchor(anchorCandidateRef.current);
         setArrivalDeadline(data.deadlineMs);
@@ -4577,7 +4622,10 @@ export default function TripPlanner() {
   // ekstra-søkene typisk 70-bussen fra Nesttun i halvparten av dem. Ett kall
   // per avgang, ikke per forslag (2026-11-18: ~25 → ~8 kall per reisesøk).
   const planBLegCache = useRef(new Map<string, Promise<PlanBInfo | null>>());
-  useEffect(() => { setPlanB(new Map()); planBLegCache.current = new Map(); }, [tripPatterns]);
+  // Gangtid fra et byttested til målet (ms) — avhenger ikke av klokkeslettet,
+  // så ett kall per holdeplass, ikke per bytte.
+  const walkDurCache = useRef(new Map<string, Promise<number | null>>());
+  useEffect(() => { setPlanB(new Map()); planBLegCache.current = new Map(); walkDurCache.current = new Map(); }, [tripPatterns]);
   const planBRef = useRef(planB);
   planBRef.current = planB;
   const planBInFlight = useRef(new Set<string>());
@@ -4596,10 +4644,44 @@ export default function TripPlanner() {
     for (const p of todo) planBInFlight.current.add(patternKey(p));
     todo.forEach(async (p) => {
       const k = patternKey(p);
+      // Siste holdeplass i forslaget — for å vurdere om gange er realistisk.
+      const lastTransit = [...p.legs].reverse().find((l) => l.mode !== "foot");
       const fetchOne = async (j: number): Promise<PlanBInfo | null> => {
           const leg = p.legs[j];
           const quay = leg.fromPlace.quay?.id;
           if (!quay) return null;
+          // Å gå resten kan slå å vente på neste buss (Nesttun → Øvsttun:
+          // 27 min gange mot 70-bussen om en time). Entur tar ikke med det
+          // rene gå-alternativet når en buss finnes, selv med directMode —
+          // så vi spør om gange for seg, men bare når det er gangavstand.
+          const fq = leg.fromPlace.quay, tq = lastTransit?.toPlace.quay;
+          const nearEnough = fq?.latitude != null && fq?.longitude != null && tq?.latitude != null && tq?.longitude != null
+            && crowMeters(fq.latitude, fq.longitude, tq.latitude, tq.longitude) <= PLAN_B_WALK_MAX_M;
+          let walkDur: Promise<number | null> = Promise.resolve(null);
+          if (nearEnough) {
+            const hit = walkDurCache.current.get(quay);
+            walkDur = hit ?? apiRequest("POST", "/api/trip", {
+              from: { place: quay },
+              to: destinationLocation,
+              when: leg.expectedStartTime,
+              walkSpeed: walkSpeedKmh / 3.6,
+              walkOnly: true,
+              directMode: "foot",
+              numTripPatterns: 1,
+            }).then((r) => r.json()).then((d) => {
+              const w = (d?.data?.trip?.tripPatterns ?? [])[0] as TripPattern | undefined;
+              return w ? new Date(w.expectedEndTime).getTime() - new Date(w.expectedStartTime).getTime() : null;
+            }).catch(() => null);
+            if (!hit) walkDurCache.current.set(quay, walkDur);
+          }
+          // Du oppdager at du mistet byttet når bussen går — gå derfra.
+          const missedAt = new Date(leg.expectedStartTime).getTime() + 60_000;
+          const walkP: Promise<PlanBInfo | null> = walkDur.then((ms) => ms == null ? null : {
+            arrMs: missedAt + ms, depMs: missedAt,
+            label: "gange", walk: true,
+            from: formatStopName(leg.fromPlace.name ?? ""),
+          });
+          const transitP = (async (): Promise<PlanBInfo | null> => {
           try {
             const res = await apiRequest("POST", "/api/trip", {
               from: { place: quay },
@@ -4607,6 +4689,7 @@ export default function TripPlanner() {
               when: new Date(new Date(leg.expectedStartTime).getTime() + 60_000).toISOString(),
               transportModes: selectedModes.length > 0 ? selectedModes : undefined,
               walkSpeed: walkSpeedKmh / 3.6,
+              directMode: "foot",
               numTripPatterns: 3,
             });
             const json = await res.json();
@@ -4616,7 +4699,8 @@ export default function TripPlanner() {
             const next = pats
               .filter((q) => {
                 const first = q.legs.find((l) => l.mode !== "foot");
-                return first && first.serviceJourney?.id !== missedSj
+                if (!first) return true; // bare gange
+                return first.serviceJourney?.id !== missedSj
                   && new Date(first.expectedStartTime).getTime() > missedMs;
               })
               .sort((x, y) => {
@@ -4626,14 +4710,22 @@ export default function TripPlanner() {
                 const min = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
                 const arr = min(x.expectedEndTime) - min(y.expectedEndTime);
                 if (arr !== 0) return arr;
-                const fx = x.legs.find((l) => l.mode !== "foot")!;
-                const fy = y.legs.find((l) => l.mode !== "foot")!;
-                const same = (fy.line?.id === leg.line?.id ? 1 : 0) - (fx.line?.id === leg.line?.id ? 1 : 0);
+                const fx = x.legs.find((l) => l.mode !== "foot");
+                const fy = y.legs.find((l) => l.mode !== "foot");
+                const same = (fy?.line?.id === leg.line?.id ? 1 : 0) - (fx?.line?.id === leg.line?.id ? 1 : 0);
                 if (same !== 0) return same;
-                return new Date(fx.expectedStartTime).getTime() - new Date(fy.expectedStartTime).getTime();
+                return new Date((fx ?? x).expectedStartTime).getTime() - new Date((fy ?? y).expectedStartTime).getTime();
               })[0];
             if (!next) return null;
-            const first = next.legs.find((l) => l.mode !== "foot")!;
+            const first = next.legs.find((l) => l.mode !== "foot");
+            if (!first) {
+              return {
+                arrMs: new Date(next.expectedEndTime).getTime(),
+                depMs: new Date(next.expectedStartTime).getTime(),
+                label: "gange", walk: true,
+                from: formatStopName(leg.fromPlace.name ?? ""),
+              };
+            }
             return {
               arrMs: new Date(next.expectedEndTime).getTime(),
               depMs: new Date(first.expectedStartTime).getTime(),
@@ -4642,6 +4734,11 @@ export default function TripPlanner() {
           } catch {
             return null;
           }
+          })();
+          const [walk, transit] = await Promise.all([walkP, transitP]);
+          // Tidligst fremme vinner; ved likt (hele minutter) bussen.
+          if (walk && (!transit || Math.floor(walk.arrMs / 60000) < Math.floor(transit.arrMs / 60000))) return walk;
+          return transit;
       };
       const one = (j: number): Promise<PlanBInfo | null> => {
         const leg = p.legs[j];
@@ -5012,8 +5109,8 @@ export default function TripPlanner() {
                         Minste byttetid <strong>Entur</strong> godtar når de setter sammen
                         reiseforslag. Sendes til Journey Planner API-et og endrer{" "}
                         <strong>hvilke reiser du får opp</strong> — høyere verdi gir færre, men
-                        romsligere overganger. Standard er Enturs 2 min, pluss knappere bytter
-                        som vår modell sier at du rekker minst 8 av 10 dager.
+                        romsligere overganger. Standard er Enturs 2 min; har svaret et knapt
+                        bytte, søker vi også med 5 min for å finne tryggere alternativer.
                       </InfoTip>
                     </Label>
                     <Select value={transferSlack} onValueChange={setTransferSlack}>
@@ -5030,6 +5127,34 @@ export default function TripPlanner() {
                         <SelectItem value="600">10 min (ekstra trygt)</SelectItem>
                       </SelectContent>
                     </Select>
+                  </div>
+
+                  {/* Knappe bytter («risky mode») */}
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      aria-pressed={risky}
+                      onClick={() => {
+                        const on = !risky;
+                        setRisky(on);
+                        // Knappe bytter krever 0 min-søket: søk på nytt med en gang
+                        // (neste tick, så mutationFn leser den nye verdien).
+                        if (on && tripPatterns.length > 0) setTimeout(() => tripMutation.mutate(undefined), 0);
+                      }}
+                      className={cn(
+                        "flex items-center gap-2 px-3 py-2 rounded-md text-xs border transition-colors w-full h-9",
+                        risky
+                          ? "bg-primary/10 text-primary border-primary/30"
+                          : "bg-muted/50 text-muted-foreground border-border hover:bg-muted",
+                      )}
+                    >
+                      Vis knappe bytter
+                      <InfoTip>
+                        Tar med bytter med under 2 min margin, og viser hvor tidlig du er fremme
+                        hvis du rekker et usikkert bytte («med flaks»). For deg som heller løper
+                        enn venter. Huskes i denne nettleseren.
+                      </InfoTip>
+                    </button>
                   </div>
 
                   {/* Wheelchair */}
@@ -5215,6 +5340,17 @@ export default function TripPlanner() {
                   </div>
                 );
               }
+              if (ans.kind === "pick" && !answerText) {
+                // Bare kortene: det anbefalte ligger øverst og er merket.
+                return (
+                  <div className="flex justify-end -mb-2">
+                    <button type="button" onClick={() => setAnswerText(true)}
+                      className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                      Vis svaret i tekst
+                    </button>
+                  </div>
+                );
+              }
               if (ans.kind === "pick") {
                 const p = tripPatterns[ans.idx];
                 const r = p80Reports.get(patternKey(p));
@@ -5263,7 +5399,7 @@ export default function TripPlanner() {
                 // F6 14:02 → 15:59 ble ikke nevnt, brukertest runde 6).
                 const pDepMs = new Date(p.expectedStartTime).getTime();
                 const laterPats = arrivalDeadline != null
-                  ? tripPatterns.filter((q) => !hiddenTight.has(patternKey(q)) && new Date(q.expectedStartTime).getTime() > pDepMs)
+                  ? tripPatterns.filter((q) => new Date(q.expectedStartTime).getTime() > pDepMs)
                   : [];
                 const laterUnknown = laterPats
                   .filter((q) => arrOf(q) == null && new Date(q.expectedEndTime).getTime() <= arrivalDeadline!)
@@ -5300,16 +5436,18 @@ export default function TripPlanner() {
                     {ans.viaPlanB && pb && (pm == null || pm < LIKELY_MISS_BELOW) ? (
                       // Byttet ryker oftere enn ikke: si det som det er.
                       <p className="text-[15px] leading-snug">
-                        Regn med at du tar {pb.label} kl. {t(pb.depMs)} – da er du fremme ca. {t(pb.arrMs)}
+                        {pb.walk
+                          ? <>Regn med at du mister byttet og går fra {pb.from ?? "byttestedet"} ({Math.round((pb.arrMs - pb.depMs) / 60000)} min)</>
+                          : <>Regn med at du tar {pb.label} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null ? (pbInTime ? ", i god tid." : ", som er for sent – det er regnet med over.") : "."}
-                        {pm != null && pm >= 0.05 && <> Med flaks rekker du byttet før (ca. {Math.max(1, Math.round(pm * 10))} av 10 dager) og er fremme {t(new Date(p.expectedEndTime).getTime())}.</>}
+                        {risky && pm != null && pm >= 0.05 && <> Med flaks rekker du byttet før (ca. {Math.max(1, Math.round(pm * 10))} av 10 dager) og er fremme {t(new Date(p.expectedEndTime).getTime())}.</>}
                       </p>
                     ) : ans.viaPlanB && pb && (
                       <p className="text-[15px] leading-snug">
                         {pm == null ? "Vi har ikke data om byttet" : tw ? tw.text : "Byttet er usikkert"}
                         {pbInTime
-                          ? <>. Og mister du det, er det ikke så farlig: {pb.label} går kl. {t(pb.depMs)}</>
-                          : <>. Mister du det, går {pb.label} kl. {t(pb.depMs)}</>}, og da er du fremme ca. {t(pb.arrMs)}
+                          ? <>. Og mister du det, er det ikke så farlig: {pb.walk ? <>da {planBGoes(pb)}</> : <>{pb.label} går kl. {t(pb.depMs)}</>}</>
+                          : <>. Mister du det, {planBGoes(pb)}</>}, og da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
                       </p>
                     )}
@@ -5364,6 +5502,11 @@ export default function TripPlanner() {
                       {" "}{refs.length > 0 && refs.length >= p.legs.filter((l) => l.mode !== "foot").length
                         ? "Basert på operatørens egne punktlighetstall."
                         : "Basert på hvordan de samme avgangene har gått de siste ukene."}
+                      {" "}
+                      <button type="button" onClick={() => setAnswerText(false)}
+                        className="underline underline-offset-2 hover:text-foreground whitespace-nowrap">
+                        Vis bare kortene
+                      </button>
                     </p>
                   </div>
                 );
@@ -5468,18 +5611,13 @@ export default function TripPlanner() {
                 {tripMutation.isPending ? "Leter..." : "Tidligere avganger"}
               </Button>
             )}
-            {(() => {
-              const order = simple ? simpleOrder : displayOrder;
-              const shown = order.filter((i) => !hiddenTight.has(patternKey(tripPatterns[i])));
-              return [...shown, ...order.filter((i) => hiddenTight.has(patternKey(tripPatterns[i])))];
-            })().map((i, pos) => {
+            {(simple ? simpleOrder : displayOrder).map((i, pos) => {
               const pattern = tripPatterns[i];
               const pk = patternKey(pattern);
               // Enkel visning viser tre kort, men ALLE må monteres: det er
               // kortene som regner ut og rapporterer ankomsttidene anbefalingen
-              // velger mellom. De øvrige skjules bare — også knappe bytter
-              // som ikke holder (hiddenTight), som alltid ligger bakerst.
-              const hiddenInSimple = hiddenTight.has(pk) || (simple && !showAllSimple && pos >= 3);
+              // velger mellom. De øvrige skjules bare.
+              const hiddenInSimple = simple && !showAllSimple && pos >= 3;
               return (
               <div key={pk} className={hiddenInSimple ? "hidden" : undefined}>
               <TripCard
@@ -5532,17 +5670,18 @@ export default function TripPlanner() {
                 recommended={simple && simpleAnswer?.kind === "pick" && simpleAnswer.idx === i}
                 deadlineMs={arrivalDeadline}
                 planB={planB.get(pk)}
+                risky={risky}
               />
               </div>
               );
             })}
-            {simple && !showAllSimple && tripPatterns.length - hiddenTight.size > 3 && (
+            {simple && !showAllSimple && tripPatterns.length > 3 && (
               <Button variant="outline" size="sm" className="w-full" onClick={() => setShowAllSimple(true)}>
                 <ChevronDown className="h-4 w-4 mr-1.5" />
-                Vis {tripPatterns.length - hiddenTight.size - 3} andre forslag
+                Vis {tripPatterns.length - 3} andre forslag
               </Button>
             )}
-            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length - hiddenTight.size <= 3) && (
+            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length <= 3) && (
               <Button
                 variant="outline"
                 size="sm"

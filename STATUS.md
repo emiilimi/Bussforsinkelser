@@ -5,6 +5,39 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (forts.): færre søk, «knappe bytter»-valg, gå som plan B
+
+**Ekstra-søkene styres av data** (`pipeline/replay_trips.py` mot 29 reiser i
+`pipeline/replay_corpus.json` — Oslo, Bergen, Stavanger, Trondheim; 21 nye):
+- 300 s-søket endret beste valg i 5 av 29. Alle fem hadde et bytte under
+  4 min i hovedsvaret → kjøres nå bare da (`SAFER_SEARCH_IF_MARGIN_BELOW`),
+  ETTER hovedsøket. Regelen slår til i 24 av 29, så besparelsen er moderat.
+- 600 s ga aldri noe 300 s ikke ga → fjernet.
+- 0 s endret beste valg i 5 av 29 (2–6 min senere avreise med samme
+  pålitelighet; i det første utvalget på 10 aldri). Kjøres bare med
+  **«Vis knappe bytter»** (Flere filtre, `localStorage` `sentur_knappe_bytter`,
+  av som standard). Da vises også «Med flaks fremme …». Å slå det på søker på
+  nytt. `TIGHT_MIN_P`/`hiddenTight` er fjernet.
+- Kall per søk (Lyderhornsveien → Øvsttun, målt i nettleseren): 9 uten, 10 med
+  knappe bytter. **Plan B er den store kostnaden** (7 av 9), ikke ekstra-søkene.
+
+**Plan B kan være å gå.** Entur tar ikke med et rent gå-alternativ når en buss
+finnes (generalisert kostnad) — heller ikke med `directMode: foot` og den
+mistede avgangen bannlyst: Nesttun → Øvsttun ga 70-bussen 21:00 framfor 27 min
+gange. Nå spør plan B om gange for seg (`walkOnly: true` i begge proxyene →
+`transportModes: []`) når byttestedet er ≤ 2,5 km i luftlinje fra siste
+holdeplass (`PLAN_B_WALK_MAX_M`). Gangtiden caches per holdeplass. 19:27-kortet:
+21:11 → 20:28, «Mister du det, går du fra Nesttun terminal (27 min)».
+
+**Svaret i tekst kan slås av** («Vis bare kortene» nederst i svaret /
+«Vis svaret i tekst» over kortene, `sentur_svar_tekst`). Gjelder bare når det
+finnes en anbefaling — varsler om at ingen holder vises alltid.
+
+«(anslått)» er fjernet fra «Du rekker byttet» — utydelig ved siden av «nesten
+alltid». Hva tallet bygger på står i forklaringen man får ved å trykke.
+
+Sanntid (spurt om igjen): allerede håndtert i `lib/live-model.ts` (24.–25.11).
+
 ## Endringslogg — 2026-11-30: knappe bytter og «med flaks» (`feat/reise-modell`)
 
 **Første forsøk (`40ff2eb`, erstattet samme dag):** 0 min overgangstid i

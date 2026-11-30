@@ -815,6 +815,7 @@ export async function registerRoutes(
       wheelchairAccessible,
       searchWindow,
       pageCursor,
+      walkOnly,
     } = req.body ?? {};
 
     if (!from || !to) {
@@ -849,6 +850,7 @@ export async function registerRoutes(
       am: accessMode ?? null,
       em: egressMode ?? null,
       dm: directMode ?? null,
+      wo: walkOnly === true,
       pc: safePageCursor,
     });
     const cacheKey = tripCacheKey(
@@ -873,7 +875,10 @@ export async function registerRoutes(
     const modes = safeModes.length > 0
       ? safeModes
       : ["bus", "tram", "rail", "metro", "water", "coach"];
-    const transportModesGql = modes.map((m: string) => `{ transportMode: ${m} }`).join(", ");
+    // walkOnly: bare gange — se functions/api/trip.ts.
+    const transportModesGql = walkOnly === true
+      ? ""
+      : modes.map((m: string) => `{ transportMode: ${m} }`).join(", ");
 
     // Build modes block — accessMode/egressMode default to "foot" (required for coordinate-based locations).
     // Whitelist-valider — interpoleres direkte i GraphQL-dokumentet.

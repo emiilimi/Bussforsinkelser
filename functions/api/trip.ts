@@ -38,6 +38,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     wheelchairAccessible,
     searchWindow,
     pageCursor,
+    walkOnly,
   } = body ?? {};
 
   if (!from || !to) {
@@ -84,6 +85,7 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
     am: accessMode ?? null,
     em: egressMode ?? null,
     dm: directMode ?? null,
+    wo: walkOnly === true,
     pc: safePageCursor,
     dt: dateTime,
   });
@@ -103,7 +105,12 @@ export const onRequestPost = async (context: PagesContext): Promise<Response> =>
   const modes = safeModes.length > 0
     ? safeModes
     : ["bus", "tram", "rail", "metro", "water", "coach"];
-  const transportModesGql = modes.map((m: string) => `{ transportMode: ${m} }`).join(", ");
+  // walkOnly: bare gange (transportModes: []). Entur kaster ellers ofte et
+  // gå-alternativ når en buss er «billigere» i generalisert kostnad — også når
+  // bussen går om en time og gåturen tar 27 min (reserve fra Nesttun, 2026-11-30).
+  const transportModesGql = walkOnly === true
+    ? ""
+    : modes.map((m: string) => `{ transportMode: ${m} }`).join(", ");
 
   const directModeGql = safeDirectMode ? `directMode: ${safeDirectMode}` : "";
   const modesBlock = [
