@@ -5,6 +5,33 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (7): straff for plan B skalerer med reisen (H), unntak for forslag uten data (I)
+
+Begge i `simpleAnswer` (`trip-planner.tsx`), konstantene i `lib/trip-model.ts`.
+
+**H — `PLAN_B_RELIANCE_SHARE = 0.2`**: å stole på plan B koster nå
+max(3 min, 20 % av reisens typiske tid), der typisk tid = median planlagt
+reisetid over forslagene (ikke forslagets egen — det risikable er ofte det
+korteste). **Vern**: blir valget oftere for sent enn med 3-minuttersregelen,
+beholdes 3-minuttersvalget. Reiselaboratoriet (200 reiser): 3 valg endret, alle
+like/bedre i tide, avreise snitt 5,7 min tidligere, bytte som ryker 50 % → 0 %.
+Testet live: Nydalen-reisen (oslo-038) 1.12 08:25 velger fortsatt 07:26 110E → 4
+(i tide 0,85, bytte 0,23) — kost 75,7 mot 76,1 for 07:11 120 → 4 (0,97); med
+25 % (midlertidig, tilbakestilt) snur den til 07:11.
+
+**I — unntak fra «full data går foran»**: et forslag uten målinger for hele
+reisen anbefales likevel når rutetiden gir ≥ `NO_DATA_MIN_SLACK_MIN` (12) min
+luft til fristen OG det går ≥ `NO_DATA_GAIN_SHARE` (10 %) av typisk reisetid
+senere enn beste forslag med data. Det trygge alternativet står da som kort
+nr. 2 og nevnes i svaret («Vil du være sikker: dra kl. 17:17 (buss 70) – …
+nesten alltid»); bunnlinja forklarer valget. Grunnlag: på 3 500 forslag med
+data holdt rutetiden 93 % med 12–20 min luft, 69 % med 5–8, ~25 % under 3.
+Maskeringstest, 10 %: unntaket slår til i 1,1 %, holder da 0,85 mot 0,99
+for alternativet, snitt 13,6 min senere avreise (20 %: 0,92, 16 min).
+Testet live: Trondheim S → lufthavn 1.12 fremme 18:30 → buss 70 17:17
+(flybussen 17:32 har bare 10 min luft); fremme 18:33 → FB73 17:32 med 70
+17:17 som trygt alternativ.
+
 ## Endringslogg — 2026-11-30 (6): ringfiks til prod (venter), forslag uten data, «lite data»-ikon
 
 **Ringlinjene i produksjon**: rutetidsvernet fra `084e60b` er plukket over

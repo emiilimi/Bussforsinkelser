@@ -316,9 +316,10 @@ export const MIN_ON_TIME: Record<CertaintyLevel, number> = { normal: 0.6, high: 
  * som ryker 10 av 10, plan B 70-bussen kl. 20:00) fordi «ventetiden» bare var
  * 4 min — i virkeligheten en time på Nesttun. Nå vinner 19:07 med samme 70-buss.
  */
-export function decisionCost(leadMin: number, pOnTime: number, c: CertaintyLevel, pMake = 1): number {
+export function decisionCost(leadMin: number, pOnTime: number, c: CertaintyLevel, pMake = 1,
+  relianceMin = PLAN_B_RELIANCE_MIN): number {
   return Math.max(0, leadMin) + LATE_COST_MIN[c] * (1 - pOnTime)
-    + PLAN_B_RELIANCE_MIN * (1 - Math.min(1, Math.max(0, pMake)));
+    + relianceMin * (1 - Math.min(1, Math.max(0, pMake)));
 }
 
 /**
@@ -336,6 +337,51 @@ export function decisionCost(leadMin: number, pOnTime: number, c: CertaintyLevel
  * et bytte som plan B uansett redder.
  */
 export const PLAN_B_RELIANCE_MIN = 3;
+
+/**
+ * Straffen vokser med reisen (beslutning H, 2026-11-30): å stole på plan B
+ * koster 20 % av reisens typiske tid, minst PLAN_B_RELIANCE_MIN. 3 min fast
+ * lot Kristiansand → Arendal (~85 min) anbefale et bytte som ryker 8 av 10
+ * dager foran en direktebuss 15 min tidligere.
+ *
+ * «Typisk tid» = median planlagt reisetid over forslagene, IKKE forslagets
+ * egen: det risikable forslaget er ofte det korteste og ville fått minst straff.
+ *
+ * Brukes sammen med et vern i valget: straffen får aldri velge et forslag som
+ * er OFTERE for sent enn det 3-minuttersregelen ville valgt. Uten vernet ble
+ * 2 av 6 endrede valg i reiselaboratoriet dårligere i tide (oslo-008 0,90 →
+ * 0,74). Med vern, 20 %: 3 av 200 valg endret, alle like eller bedre i tide
+ * (snitt 0,97 → 1,00), avreise snitt 5,7 min tidligere, bytte som ryker
+ * 50 % → 0 %. Se docs/brukertester.md H.
+ */
+export const PLAN_B_RELIANCE_SHARE = 0.2;
+
+export function planBRelianceMin(typicalTripMin: number): number {
+  return Math.max(PLAN_B_RELIANCE_MIN, PLAN_B_RELIANCE_SHARE * typicalTripMin);
+}
+
+/**
+ * Når et forslag UTEN målinger for hele reisen likevel kan anbefales foran
+ * forslagene med (beslutning I, 2026-11-30): rutetiden må gi minst
+ * NO_DATA_MIN_SLACK_MIN min luft til fristen, OG det må gå minst
+ * NO_DATA_GAIN_SHARE av reisens typiske tid senere enn beste forslag med data.
+ *
+ * Luft-grensen er målt (3 500 forslag MED data i reiselaboratoriet): med
+ * 12–20 min luft etter rutetiden holdt de 93 % av dagene, med 5–8 min bare
+ * 69 %, under 3 min ~25 %. Rutetid «ser presis ut» — uten luft betyr den lite.
+ * Maskeringstest (hvert forslag later etter tur som om det manglet data),
+ * 10 %: unntaket slår til i 1,1 %; da holder det 0,85 mot 0,99 for
+ * alternativet, og du drar i snitt 13,6 min senere. 20 % ga 0,92 og 16 min.
+ */
+export const NO_DATA_MIN_SLACK_MIN = 12;
+export const NO_DATA_GAIN_SHARE = 0.1;
+
+export function median(xs: number[]): number {
+  if (xs.length === 0) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
 
 /** «fire av fem dager» o.l. — nærmeste enkle brøk, uten prosent. */
 export function frequencyWords(p: number): string {

@@ -119,6 +119,7 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   risikable forslaget er ofte det korteste og ville fått minst straff.
   Kristiansand → Arendal (~85 min, ryker 8/10): 20 % gir ~14 min straff mot
   15 min senere avreise → snur akkurat ikke; 25 % snur. Forslag: 20 % + vern.
+  ✅ **20 % + vern valgt og lagt inn 30.11** (`PLAN_B_RELIANCE_SHARE`).
 - **I. Forslag der det viktigste legget mangler data.** Trondheim S →
   Værnes (51): bytte-varianten med flybussen regnet etter rutetiden
   anbefales, mens samme flybuss direkte ikke kan anbefales. Alternativer:
@@ -140,6 +141,8 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   holder da 0,87, gir snitt 14,6 min senere avreise; totalen nesten uendret
   (0,962 → 0,961). Samme 20 % som i H. Værnes-eksempelet ville da snudd
   (17:32 flybuss, ~18 min slakk, 15 min senere). Venter på Emilie.
+  ✅ **Lagt inn 30.11 med 10 %** (`NO_DATA_GAIN_SHARE`, Emilies valg; 12 min
+  luft). Det trygge alternativet vises som kort nr. 2 og nevnes i svaret.
 - ~~**B. Overgangsfilene i produksjon** er fra 23.11.~~ ✅ Nattjobben ble
   kjørt 28.–29.11; produksjonen har data til 27.11 (renset for Skyss'
   ekko-avganger, SJ Norge med). `TRANSFER_MAX_LAG_DAYS` er hevet til 5.

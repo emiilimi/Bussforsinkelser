@@ -61,6 +61,7 @@ import {
   referenceFor, referenceGrid, REFERENCE_DAYS, quantileGrid, maxGrid, shiftGrid, ZERO_GRID,
   transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile,
   decisionCost, MIN_ON_TIME, frequencyWords, MARGINAL_PRIOR_DAYS,
+  PLAN_B_RELIANCE_MIN, planBRelianceMin, NO_DATA_MIN_SLACK_MIN, NO_DATA_GAIN_SHARE, median,
 } from "@/lib/trip-model";
 import { isLive, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL } from "@/lib/live-model";
 
@@ -4354,7 +4355,10 @@ export default function TripPlanner() {
   const simpleAnswer = useMemo(() => {
     type Ans =
       | { kind: "pending"; done: number; total: number }
-      | { kind: "pick"; idx: number; arrMs: number | null; depMs: number; pOnTime: number | null; viaPlanB: boolean }
+      | { kind: "pick"; idx: number; arrMs: number | null; depMs: number; pOnTime: number | null; viaPlanB: boolean;
+          /** Valgt uten målinger for hele reisen fordi det går mye senere: det
+           *  beste forslaget MED målinger (vises som nr. 2 og nevnes i svaret). */
+          safeAlt?: { idx: number; depMs: number; pOnTime: number } }
       | { kind: "none-in-time"; bestIdx: number | null; bestP: number | null }
       | { kind: "no-data" };
     if (tripPatterns.length === 0) return null;
@@ -4391,25 +4395,52 @@ export default function TripPlanner() {
     if (done < tripPatterns.length) return { kind: "pending", done, total: tripPatterns.length } as Ans;
     // Strekninger uten data regnes etter rutetiden (beslutning I (b)) og ser
     // derfor alltid presise ut. Forslag med målinger for HELE reisen går
-    // foran; de andre velges bare når ingen med full data holder. Uten denne
-    // regelen anbefalte Trondheim S → Værnes fremme 18:30 flybussen 17:32
-    // («vi vet ikke hvor ofte») foran buss 70 kl. 17:17, som holder fire av fem.
+    // foran; de andre velges bare når ingen med full data holder — eller når
+    // de går mye senere med god luft (unntaket under). Uten denne regelen
+    // anbefalte Trondheim S → Værnes fremme 18:30 flybussen 17:32 («vi vet
+    // ikke hvor ofte») foran buss 70 kl. 17:17 selv med null minutter luft.
     const tierOf = (cs: Cand[]) => (cs.some((c) => c.complete) ? cs.filter((c) => c.complete) : cs);
+    // Reisens typiske tid (median planlagt reisetid) — skalerer straffen for
+    // å stole på plan B (H) og gevinsten som kreves for unntaket (I).
+    const typicalMin = median(all.map((c) => {
+      const q = tripPatterns[c.idx];
+      return (new Date(q.expectedEndTime).getTime() - new Date(q.expectedStartTime).getTime()) / 60000;
+    }));
 
     if (arrivalDeadline != null) {
       const known = all.filter((c) => c.pOnTime != null);
       if (known.length === 0) return { kind: "no-data" } as Ans;
-      const ok = tierOf(known.filter((c) => c.pOnTime! >= MIN_ON_TIME[certainty]));
+      const okAll = known.filter((c) => c.pOnTime! >= MIN_ON_TIME[certainty]);
+      const ok = tierOf(okAll);
       if (ok.length === 0) {
         const best = known.reduce((a, b) => (b.pOnTime! > a.pOnTime! ? b : a));
         return { kind: "none-in-time", bestIdx: best.idx, bestP: best.pOnTime } as Ans;
       }
       // Minutter fra avreise til fristen — ikke ventetid ved målet (se decisionCost).
-      const cost = (c: Cand) => decisionCost((arrivalDeadline - c.depMs) / 60000, c.pOnTime!, certainty, c.pMake);
-      const best = ok.reduce((a, b) => {
-        const d = cost(b) - cost(a);
-        return d < -1e-9 || (Math.abs(d) <= 1e-9 && b.depMs > a.depMs) ? b : a;
-      });
+      const choose = (cs: Cand[], reliance: number) => {
+        const cost = (c: Cand) => decisionCost((arrivalDeadline - c.depMs) / 60000, c.pOnTime!, certainty, c.pMake, reliance);
+        return cs.reduce((a, b) => {
+          const d = cost(b) - cost(a);
+          return d < -1e-9 || (Math.abs(d) <= 1e-9 && b.depMs > a.depMs) ? b : a;
+        });
+      };
+      // H: straffen for å stole på plan B skalerer med reisen, men får aldri
+      // velge noe som er oftere for sent enn 3-minuttersregelen ville valgt.
+      const base = choose(ok, PLAN_B_RELIANCE_MIN);
+      const scaled = choose(ok, planBRelianceMin(typicalMin));
+      const best = scaled.pOnTime! < base.pOnTime! ? base : scaled;
+      // I: unntak for forslag uten målinger for hele reisen — god luft etter
+      // rutetiden OG minst NO_DATA_GAIN_SHARE av reisetiden senere avreise.
+      if (best.complete) {
+        const gainMs = Math.max(0, NO_DATA_GAIN_SHARE * typicalMin) * 60000;
+        const bold = okAll.filter((c) => !c.complete
+          && arrivalDeadline - new Date(tripPatterns[c.idx].expectedEndTime).getTime() >= NO_DATA_MIN_SLACK_MIN * 60000
+          && c.depMs - best.depMs >= Math.max(gainMs, 60000));
+        if (bold.length > 0) {
+          const b = choose(bold, planBRelianceMin(typicalMin));
+          return { kind: "pick", ...b, safeAlt: { idx: best.idx, depMs: best.depMs, pOnTime: best.pOnTime! } } as Ans;
+        }
+      }
       return { kind: "pick", ...best } as Ans;
     }
     const known = tierOf(all.filter((c) => c.arrMs != null));
@@ -4456,6 +4487,9 @@ export default function TripPlanner() {
       return m ?? Number.POSITIVE_INFINITY;
     };
     const pick = simpleAnswer?.kind === "pick" ? simpleAnswer.idx : -1;
+    // Anbefalt uten full data (unntaket i simpleAnswer): det trygge
+    // alternativet med målinger står rett under, ikke der avgangstiden plasserer det.
+    const safeAlt = simpleAnswer?.kind === "pick" ? simpleAnswer.safeAlt?.idx ?? -1 : -1;
     // Før alt er beregnet: rutetidsrekkefølge (ingen hopping underveis).
     if (simpleAnswer?.kind === "pending") return idx;
     const dep = (i: number) => new Date(tripPatterns[i].expectedStartTime).getTime();
@@ -4474,7 +4508,7 @@ export default function TripPlanner() {
         if (dep(j) >= dep(i) && kj <= ki && (dep(j) > dep(i) || kj < ki || j < i)) { dominated.add(i); break; }
       }
     }
-    const rank = (i: number) => (i === pick ? 0 : dominated.has(i) ? 2 : 1);
+    const rank = (i: number) => (i === pick ? 0 : i === safeAlt ? 1 : dominated.has(i) ? 3 : 2);
     if (arrivalDeadline != null) {
       // «Fremme kl.»: etter anbefalingen kommer de SENESTE avgangene først —
       // det er dem brukeren lurer på («hvorfor ikke den som går senere?»),
@@ -5505,6 +5539,11 @@ export default function TripPlanner() {
                 const pbInTime = pb != null && (arrivalDeadline == null || pb.arrMs <= arrivalDeadline);
                 const refs = r?.references ?? [];
                 const missing = r?.missing ?? [];
+                const safeAlt = ans.safeAlt ? { ...ans.safeAlt, q: tripPatterns[ans.safeAlt.idx] } : null;
+                const safeAltWhat = safeAlt ? (() => {
+                  const l = safeAlt.q.legs.find((x) => x.mode !== "foot");
+                  return l ? simpleLegName(l) : "gange";
+                })() : "";
                 return (
                   <div className="border-l-[6px] border-foreground bg-card pl-4 pr-3 py-3 space-y-2">
                     <div className="flex items-baseline gap-2">
@@ -5543,6 +5582,12 @@ export default function TripPlanner() {
                         {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
                       </p>
                     )}
+                    {safeAlt && arrivalDeadline != null && (
+                      <p className="text-[15px] leading-snug">
+                        Vil du være sikker: dra kl. {t(safeAlt.depMs)} ({safeAltWhat}) – da er du fremme
+                        før {t(arrivalDeadline)} {frequencyWords(safeAlt.pOnTime)}.
+                      </p>
+                    )}
                     {boardingSentence(r, certainty) && (
                       <p className="text-[15px] leading-snug">
                         {boardingSentence(r, certainty)}
@@ -5578,7 +5623,9 @@ export default function TripPlanner() {
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground border-t pt-2">
-                      {r?.noData
+                      {safeAlt
+                        ? `Anbefalt fordi den går ${Math.round((ans.depMs - safeAlt.depMs) / 60000)} min senere og har god margin etter rutetiden (minst ${NO_DATA_MIN_SLACK_MIN} min før ${t(arrivalDeadline!)}).`
+                        : r?.noData
                         ? "Ingen forslag med målinger for hele reisen rekker fram, så dette er rutetidene."
                         : arrivalDeadline != null
                         ? !tripPatterns.some((q) => new Date(q.expectedStartTime).getTime() > new Date(p.expectedStartTime).getTime())
