@@ -34,14 +34,14 @@ client/src/
     worst-lists.tsx        /worst       Topplister: dager, stopp, pålitelighet
     delay-map.tsx          /map         Leaflet-kart med fargede stoppmarkører
     passengers.tsx         /passasjerer Passasjertellinger (beta, bak VITE_PAX_BASE_URL): belegg, passasjertimer tapt, stoppkart
-    trip-planner.tsx       /reise       Reiseplanlegger: Entur JP v3, DuckDB-WASM persentiler (P50/P80/P95-avkryssing), reiseanalyse-popup m/ "Vis data"-historikk, plan-tre m/ forsinkelsesgrafer, metodeboks
+    trip-planner.tsx       /reise       Reiseplanlegger: Entur JP v3, DuckDB-WASM persentiler (P50/P80/P95-avkryssing), reiseanalyse-popup m/ "Vis data"-historikk, plan-tre («rekker du byttet / mister du byttet»), metodeboks
     not-found.tsx          *            404-side
   components/
     layout.tsx             Sidebar, nav, regionvelger, NLOD-attribusjon
     data-quality-banner.tsx  Outlier/missing-time varsler
     scrollable-chart.tsx   useYAxisDrag: dra-bar Y-akse for grafer
     delay-percentiles.tsx  DuckDB-WASM P50/P80/P95 persentilkort
-    plan-delay-chart.tsx   Forsinkelse-langs-ruten-graf per plan-node (reiseplanlegger plan-tre)
+    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes (svar i tekst, knappe bytter, gangfart, universell utforming)
     crowd-badge.tsx        «Hvor full er bussen?»-merker (reiseplanlegger-legg, avgangstavle)
     pax-stop-map.tsx       Stoppkart på /passasjerer (lazy Leaflet)
     share-button.tsx       Del/kopier-knapp som aldri feiler stille (lib/share.ts) — bruk denne, ikke navigator.share/clipboard direkte

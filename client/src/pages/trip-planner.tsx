@@ -28,12 +28,12 @@ import { cn, formatStopName } from "@/lib/utils";
 import { computeDayType, DAY_TYPE_LABELS } from "@/lib/day-type";
 import { InfoTip } from "@/components/info-tip";
 import { TapTip } from "@/components/tap-tip";
+import { TripSettings } from "@/components/trip-settings";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import { formatWeekdayDateNO } from "@/lib/date-utils";
-import { PlanDelayChart } from "@/components/plan-delay-chart";
 import { ServiceJourneyDetail } from "@/components/service-journey-detail";
 import { TripRouteMap } from "@/components/trip-route-map";
 import { MODES_WITH_DELAY_DATA } from "@/components/mode-icon";
@@ -561,6 +561,35 @@ function describeTripSimple(p: TripPattern): string {
     .join(", ");
 }
 
+/**
+ * Varianter av samme reise (2026-11-30). Entur gir ofte flere forslag med
+ * SAMME første avgang og samme linjer, som bare skiller seg i hvor eller
+ * hvilken avgang du bytter til: T-bane 5 → 3 kan byttes på Majorstuen eller
+ * Stortinget, og til T-bane 3 kl. 10:31 (knapt) eller 10:37. Kringsjå →
+ * Mortensrud ga 16 kort. Vi viser ett per gruppe: det med mest tid til byttet
+ * (Emilie: «bytt mellom x og y, men med en anbefaling»), og nevner de andre
+ * på kortet. Unntak: holder et knappere bytte nesten alltid, er DET kortet.
+ */
+function variantGroupKey(p: TripPattern): string {
+  const transit = p.legs.filter((l) => l.mode !== "foot");
+  const first = transit[0];
+  if (!first) return "";
+  return `${first.serviceJourney?.id ?? `${first.line?.id}@${first.expectedStartTime}`}|${transit.map((l) => l.line?.id ?? l.mode).join(">")}`;
+}
+type TwinOther = { stop: string; minMargin: number; arrMs: number; boardMs: number; boardName: string; pMake: number | null };
+type TwinInfo = { stop: string; minMargin: number; arrMs: number; others: TwinOther[] };
+/** Holder byttet så ofte at den knappere varianten er like god å anbefale. */
+const TWIN_TIGHT_OK = 0.9;
+function minMarginOf(p: TripPattern): number {
+  const m = transferMarginsMin(p);
+  return m.length > 0 ? Math.min(...m) : Number.POSITIVE_INFINITY;
+}
+/** Byttestedene i et forslag (påstigning for hvert legg etter det første). */
+function transferStops(p: TripPattern): string {
+  return p.legs.filter((l) => l.mode !== "foot").slice(1)
+    .map((l) => formatStopName(l.fromPlace.name ?? "")).join(" og ");
+}
+
 /** Reserve når du mister et bytte: planlagt ankomst med neste avgang. */
 /** Reserven når du mister et bytte: neste avgang derfra — eller å gå, når
  *  det er raskere (2026-11-30: Nesttun → Øvsttun, 70-bussen går hver time). */
@@ -622,6 +651,33 @@ function TipBadge({ className, tip, children }: { className: string; tip: React.
         {children}
       </button>
     </TapTip>
+  );
+}
+
+/** Andre varianter av samme reise, slått sammen inn i dette kortet. */
+function TwinLines({ twin }: { twin: TwinInfo }) {
+  const same = twin.others.filter((o) => Math.abs(o.arrMs - twin.arrMs) < 60_000);
+  const faster = twin.others.filter((o) => o.arrMs < twin.arrMs - 60_000)
+    .sort((a, b) => a.arrMs - b.arrMs);
+  const t = (ms: number) => formatTime(new Date(ms).toISOString());
+  const often = (p: number) =>
+    p >= 0.95 ? "nesten alltid" : p < 0.1 ? "sjelden" : `ca. ${Math.round(p * 10)} av 10 dager`;
+  return (
+    <>
+      {same.length > 0 && (
+        <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
+          tip={`Samme avganger. Tid til byttet: ${[{ stop: twin.stop, minMargin: twin.minMargin }, ...same]
+            .map((o) => `${o.stop} ${Math.round(o.minMargin)} min`).join(", ")}. Vi anbefaler stedet med mest tid.`}>
+          Kan også byttes på {same.map((o) => o.stop).join(" eller ")} – {twin.stop} gir mest tid
+        </TipBadge>
+      )}
+      {faster.slice(0, 1).map((o) => (
+        <TipBadge key={o.arrMs} className="text-muted-foreground underline decoration-dotted underline-offset-2"
+          tip={`Samme første avgang, men et knappere bytte på ${o.stop} (${Math.max(0, Math.round(o.minMargin))} min). Tidene på kortet regner med den tryggere.`}>
+          Rekker du {o.boardName} kl. {t(o.boardMs)}{o.pMake != null ? ` (${often(o.pMake)})` : ""}: fremme {t(o.arrMs)}
+        </TipBadge>
+      ))}
+    </>
   );
 }
 
@@ -741,10 +797,23 @@ function writeAnswerTextPref(on: boolean) {
 }
 const RISKY_KEY = "sentur_knappe_bytter";
 function readRiskyPref(): boolean {
-  try { return localStorage.getItem(RISKY_KEY) === "1"; } catch { return false; }
+  // På som standard (Emilie 30.11); bare et uttrykkelig «av» slår det av.
+  try { return localStorage.getItem(RISKY_KEY) !== "0"; } catch { return true; }
 }
 function writeRiskyPref(on: boolean) {
   try { localStorage.setItem(RISKY_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
+}
+/** Tall- og av/på-innstillinger (Innstillinger-panelet), med standardverdi
+ *  når nettleseren ikke husker noe eller nekter lagring. */
+function readNumPref(key: string, def: number, min: number, max: number): number {
+  try {
+    const v = localStorage.getItem(key);
+    const n = v == null ? NaN : Number(v);
+    return Number.isFinite(n) && n >= min && n <= max ? n : def;
+  } catch { return def; }
+}
+function writePref(key: string, v: string) {
+  try { localStorage.setItem(key, v); } catch { /* privat modus o.l. */ }
 }
 
 /**
@@ -2211,17 +2280,14 @@ function PlanNodeDetails({
   duckQuery: DuckQueryFn;
   statsWindow: ResolvedStatsWindow;
 }) {
-  // Alle stopp langs rutene (inkl. mellomstopp) — grafen trenger hele profilen.
+  // Bare på- og avstigning. (Grafen over alle mellomstopp er fjernet
+  // 2026-11-30 — lite informativ, og DuckDB-kostnaden er lineær i antall stopp.)
   const pairs = useMemo(() => {
     const out: Array<{ stopRef: string; lineRef: string }> = [];
     const seen = new Set<string>();
     for (const leg of pattern.legs) {
       if (leg.mode === "foot" || !leg.line?.id || !MODES_WITH_DELAY_DATA.has(leg.mode)) continue;
-      for (const q of [
-        leg.fromPlace.quay?.id,
-        ...leg.intermediateQuays.map((iq) => iq.id),
-        leg.toPlace.quay?.id,
-      ]) {
+      for (const q of [leg.fromPlace.quay?.id, leg.toPlace.quay?.id]) {
         if (!q) continue;
         const k = `${q}|${leg.line.id}`;
         if (!seen.has(k)) {
@@ -2240,7 +2306,6 @@ function PlanNodeDetails({
 
   return (
     <div className="ml-2 mt-1 mb-1 border-l border-border pl-2 space-y-1">
-      <PlanDelayChart pattern={pattern} stats={stats} loading={loading} />
       {pattern.legs.map((leg, i) => {
         if (leg.mode === "foot") {
           const min = Math.round((leg.duration ?? 0) / 60);
@@ -2383,30 +2448,6 @@ function TransferFallbacks({
   // Hvilken plan-node som viser graf/detaljer: "A", "0", "0-alt-1", ...
   const [openKey, setOpenKey] = useState<string | null>(null);
 
-  // Forventet ankomst: p(A) × ankomst_A + Σ p(bruk plan k) × ankomst_k.
-  // Siste plan i kjeden får all gjenværende sannsynlighet (kjeden er kuttet <5 %).
-  // Rene alternativer (altOnly, f.eks. buss når gange er raskest) telles ikke med.
-  const expectation = useMemo(() => {
-    const effSteps = (steps ?? []).filter((s) => !s.altOnly);
-    if (effSteps.length === 0) return null;
-    const terms: Array<{ label: string; prob: number; arrIso: string }> = [
-      { label: "plan A", prob: 1 - missProb, arrIso: pattern.expectedEndTime },
-    ];
-    for (let i = 0; i < effSteps.length; i++) {
-      const isLast = i === effSteps.length - 1;
-      const useProb = isLast ? effSteps[i].needProb : effSteps[i].needProb * effSteps[i].makeProb;
-      terms.push({
-        label: `plan ${PLAN_LETTERS[i]}`,
-        prob: useProb,
-        arrIso: effSteps[i].pattern.expectedEndTime,
-      });
-    }
-    const totalProb = terms.reduce((a, t) => a + t.prob, 0);
-    if (totalProb <= 0) return null;
-    const expMs = terms.reduce((a, t) => a + (t.prob / totalProb) * new Date(t.arrIso).getTime(), 0);
-    return { terms, expectedIso: new Date(expMs).toISOString() };
-  }, [steps, missProb, pattern.expectedEndTime]);
-
   if (!legB || missProb < FALLBACK_PROB_FLOOR) return null;
 
   const origArrMs = new Date(pattern.expectedEndTime).getTime();
@@ -2419,21 +2460,23 @@ function TransferFallbacks({
     else if (!s.altOnly) chain.push({ step: s, alts: [] });
   }
 
+  // Samme ord som i den enkle visningen: «N av 10 dager», ikke prosent.
+  const often = (p: number) =>
+    p >= 0.95 ? "nesten alltid" : p < 0.1 ? "sjelden" : `ca. ${Math.round(p * 10)} av 10 dager`;
+  const at = (iso: string) => formatTime(iso);
+
   const detailsToggle = (k: string) => (
     <button
-      className="text-primary hover:underline flex items-center gap-0.5 flex-shrink-0"
+      type="button"
+      className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground flex-shrink-0"
+      aria-expanded={openKey === k}
       onClick={() => setOpenKey(openKey === k ? null : k)}
     >
-      <BarChart3 className="h-2.5 w-2.5" />
-      {openKey === k ? (
-        <>Skjul graf <ChevronUp className="h-2.5 w-2.5" /></>
-      ) : (
-        <>Vis graf <ChevronDown className="h-2.5 w-2.5" /></>
-      )}
+      {openKey === k ? "Skjul tidene" : "Se tidene"}
     </button>
   );
 
-  const renderPlanRow = (step: FallbackStep, planIdx: number, k: string) => {
+  const renderPlanRow = (step: FallbackStep, k: string) => {
     const deltaMin = Math.round(
       (new Date(step.pattern.expectedEndTime).getTime() - origArrMs) / 60000,
     );
@@ -2441,48 +2484,28 @@ function TransferFallbacks({
     const walkMinutes = Math.round(
       step.pattern.legs.reduce((a, l) => a + (l.mode === "foot" ? l.duration ?? 0 : 0), 0) / 60,
     );
+    const first = transitLegs[0];
+    const what = step.isWalk
+      ? <>gå ({walkMinutes} min)</>
+      : <>ta {transitLegs.map((l) => simpleLegName(l)).join(", så ")} kl. {at(first?.expectedStartTime ?? step.pattern.expectedStartTime)}</>;
     return (
-      <div key={k} className="text-xs space-y-0.5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Badge variant="outline" className="text-[9px] border-amber-400/60 text-amber-700 dark:text-amber-400">
-            {step.altOnly ? "Alternativ buss" : `Plan ${PLAN_LETTERS[planIdx]}${step.isWalk ? " — gå" : ""}`}
-          </Badge>
-          <span className="font-mono">{formatTime(step.pattern.expectedStartTime)}</span>
-          {step.isWalk ? (
-            <Badge variant="secondary" className="text-[9px] gap-0.5">
-              <Footprints className="h-2.5 w-2.5" />
-              {walkMinutes} min gange
-            </Badge>
-          ) : (
-            transitLegs.map((l, j) => (
-              <Badge key={j} variant="secondary" className="text-[9px] gap-0.5">
-                <ModeIcon mode={l.mode} className="h-2.5 w-2.5" />
-                {l.line?.publicCode ?? modeLabel(l.mode)}
-              </Badge>
-            ))
-          )}
-          <ArrowRight className="h-3 w-3 text-muted-foreground" />
-          <span className="font-mono">{formatTime(step.pattern.expectedEndTime)}</span>
-          <span className={cn("font-mono text-[10px]", deltaMin > 0 ? "text-red-500" : "text-green-600")}>
-            ({deltaMin >= 0 ? "+" : ""}{deltaMin} min)
-          </span>
-        </div>
-        <div className="text-[10px] text-muted-foreground ml-1 flex items-center gap-2 flex-wrap">
+      <div key={k} className="text-sm leading-snug space-y-0.5">
+        <div className="flex items-baseline gap-x-2 flex-wrap">
           <span>
-            {step.altOnly ? (
-              <>Hvis du heller vil vente på buss enn å gå — ikke med i tidsestimatet</>
-            ) : (
-              <>Trengs med {Math.round(step.needProb * 100)} % sannsynlighet</>
-            )}
-            {step.isWalk && <> · gange påvirkes ikke av forsinkelser</>}
-            {step.makeProb < 1 && (
-              <> · egen overgang går {Math.round(step.makeProb * 100)} % av dagene
-                {step.daysObservedMin != null && ` (${step.daysObservedMin} dager data)`}
-              </>
+            {step.altOnly && "Vil du heller vente: "}
+            {what} – fremme <span className="font-mono font-semibold">{at(step.pattern.expectedEndTime)}</span>
+            {deltaMin !== 0 && (
+              <span className="text-muted-foreground"> ({Math.abs(deltaMin)} min {deltaMin > 0 ? "senere" : "tidligere"})</span>
             )}
           </span>
           {!step.isWalk && detailsToggle(k)}
         </div>
+        {!step.isWalk && step.makeProb < 1 && (
+          <div className="text-xs text-muted-foreground">
+            Det byttet rekker du {often(step.makeProb)}
+            {step.daysObservedMin != null && ` (${step.daysObservedMin} dager med data)`}.
+          </div>
+        )}
         {openKey === k && (
           <PlanNodeDetails
             pattern={step.pattern}
@@ -2500,33 +2523,27 @@ function TransferFallbacks({
     if (i >= chain.length) return null;
     const { step, alts } = chain[i];
     return (
-      <div className="ml-1.5 border-l-2 border-amber-300/50 pl-3 pt-1.5 space-y-1">
-        <div className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
-          ↳ {i === 0
-            ? `hvis du mister overgangen (${Math.round(missProb * 100)} % sjanse)`
-            : `hvis du også mister plan ${PLAN_LETTERS[i - 1]} sin overgang (${Math.round(step.needProb * 100)} %)`}
+      <div className="border-l-2 border-amber-500/60 pl-3 pt-1 space-y-1">
+        <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+          {i === 0
+            ? <>Mister du byttet ({often(missProb)}):</>
+            : <>Mister du det byttet også ({often(step.needProb)}):</>}
         </div>
-        {renderPlanRow(step, i, `${i}`)}
-        {alts.map((a, j) => renderPlanRow(a, i, `${i}-alt-${j}`))}
+        {renderPlanRow(step, `${i}`)}
+        {alts.map((a, j) => renderPlanRow(a, `${i}-alt-${j}`))}
         {renderBranch(i + 1)}
       </div>
     );
   };
 
   return (
-    <div className="ml-5 mt-2 border-l-2 border-amber-300/50 pl-3 space-y-1.5">
-      <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400 uppercase tracking-wide">
-        Plan A → {PLAN_LETTERS.slice(0, Math.max(chain.length, 1)).join(" → ")}
-      </p>
+    <div className="ml-5 mt-2 space-y-2">
       {/* Rot-node: planen du faktisk har valgt */}
-      <div className="text-xs space-y-0.5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Badge variant="outline" className="text-[9px] border-primary/40 text-primary">Plan A</Badge>
-          <span className="font-mono">{formatTime(pattern.expectedStartTime)}</span>
-          <ArrowRight className="h-3 w-3 text-muted-foreground" />
-          <span className="font-mono">{formatTime(pattern.expectedEndTime)}</span>
-          <span className="text-[10px] text-muted-foreground">
-            rekker overgangen {Math.round((1 - missProb) * 100)} % av dagene
+      <div className="text-sm leading-snug space-y-0.5">
+        <div className="flex items-baseline gap-x-2 flex-wrap">
+          <span>
+            <span className="font-semibold">Rekker du byttet</span> ({often(1 - missProb)}): fremme{" "}
+            <span className="font-mono font-semibold">{at(pattern.expectedEndTime)}</span>
           </span>
           {detailsToggle("A")}
         </div>
@@ -2534,34 +2551,13 @@ function TransferFallbacks({
           <PlanNodeDetails pattern={pattern} duckReady={duckReady} duckQuery={duckQuery} statsWindow={statsWindow} />
         )}
       </div>
-      {isLoading && <p className="text-xs text-muted-foreground">Beregner plan B...</p>}
+      {isLoading && <p className="text-xs text-muted-foreground">Finner neste mulighet hvis du mister byttet …</p>}
       {isError && <p className="text-xs text-muted-foreground italic">Kunne ikke hente alternativ reise.</p>}
       {renderBranch(0)}
-      {expectation && (
-        <div className="text-[10px] text-muted-foreground pt-1 border-t border-border/50">
-          <span className="font-medium">Forventet ankomst: </span>
-          {expectation.terms
-            .filter((t) => t.prob >= 0.005)
-            .map((t, i) => (
-              <span key={i}>
-                {i > 0 && " + "}
-                {Math.round(t.prob * 100)} % × {formatTime(t.arrIso)}
-              </span>
-            ))}
-          {" ≈ "}
-          <span className="font-mono font-medium text-foreground">
-            {formatTime(expectation.expectedIso)}
-          </span>
-        </div>
-      )}
-      <p className="text-[9px] text-muted-foreground/60 italic">
-        Plan {PLAN_LETTERS.slice(0, Math.max((steps ?? []).filter((s) => !s.altOnly).length, 1)).join("/")} er søkt fra{" "}
-        {legB.fromPlace.quay?.name ?? legB.fromPlace.name} med avreise{" "}
-        {formatTime(missArrivalIso)} (planlagt ankomst + P80-forsinkelse
-        {p80ArrDelay == null && " [antatt 5 min — mangler data]"} + gangtid), tidligst
-        1 min etter den mistede avgangen. Ren gange vurderes alltid og velges som plan
-        hvis den gir tidligere ankomst enn neste buss. Kjeden stopper når
-        sannsynligheten for å trenge neste plan er under 5 %.
+      <p className="text-xs text-muted-foreground">
+        Søkt fra {legB.fromPlace.quay?.name ?? legB.fromPlace.name} fra kl. {formatTime(missArrivalIso)} –
+        da er du der 4 av 5 dager selv om {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} er sen
+        {p80ArrDelay == null && " (antatt 5 min forsinkelse – mangler data)"}. Å gå er alltid vurdert.
       </p>
     </div>
   );
@@ -2598,6 +2594,7 @@ function TripCard({
   deadlineMs = null,
   planB: planBInfo,
   risky = false,
+  twin,
 }: {
   pattern: TripPattern;
   index: number;
@@ -2636,6 +2633,8 @@ function TripCard({
   planB?: PlanBInfo | null;
   /** «Knappe bytter»: nevn den raskere reisen du rekker med flaks. */
   risky?: boolean;
+  /** Samme tog finnes med andre byttesteder (de kortene er slått sammen hit). */
+  twin?: TwinInfo;
 }) {
   // Hvilket legg som viser "andre avganger"-panelet
   const [altOpenLeg, setAltOpenLeg] = useState<number | null>(null);
@@ -3259,6 +3258,7 @@ function TripCard({
                     Mister du byttet: fremme ca. {formatTime(new Date(planBInfo.arrMs).toISOString())}
                   </TipBadge>
                 )}
+                {twin && <TwinLines twin={twin} />}
               </div>
             </div>
           );
@@ -3416,6 +3416,12 @@ function TripCard({
             </span>
           ))}
         </div>
+        {/* Full visning: variantene som er slått sammen inn i dette kortet. */}
+        {!simple && twin && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs">
+            <TwinLines twin={twin} />
+          </div>
+        )}
       </div>
 
       {expanded && (
@@ -3890,6 +3896,7 @@ export default function TripPlanner() {
   const [recentTrips, setRecentTrips] = useState<RecentTrip[]>(() => getRecentTrips());
   const [tripPatterns, setTripPatterns] = useState<TripPattern[]>([]);
   const [showFilters, setShowFilters] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   // Entur-paginering: cursors for "tidligere avganger" / "senere avganger".
   const [pageCursors, setPageCursors] = useState<{ prev: string | null; next: string | null }>({
     prev: null,
@@ -3925,11 +3932,57 @@ export default function TripPlanner() {
   // undefined = ikke hentet ennå, null = fant ingen.
   const [planB, setPlanB] = useState<Map<string, PlanBInfo | null>>(new Map());
 
+  // Varianter av samme reise: ett kort per gruppe (se variantGroupKey).
+  const { mergedAway, twinInfo } = useMemo(() => {
+    const groups = new Map<string, number[]>();
+    tripPatterns.forEach((p, i) => {
+      if (transferTargetLegs(p).length === 0) return;
+      const k = variantGroupKey(p);
+      groups.set(k, [...(groups.get(k) ?? []), i]);
+    });
+    const mergedAway = new Set<string>();
+    const twinInfo = new Map<string, TwinInfo>();
+    const arr = (i: number) => new Date(tripPatterns[i].expectedEndTime).getTime();
+    const pMakeOf = (i: number) => {
+      const r = p80Reports.get(patternKey(tripPatterns[i]));
+      return r && !r.pending && !r.assumedMiss ? r.pMakeAll ?? null : null;
+    };
+    for (const idxs of Array.from(groups.values())) {
+      if (idxs.length < 2) continue;
+      // Mest byttetid; men et knappere bytte som holder nesten alltid og er
+      // fremme før, vinner (da er det tryggere bare reserven).
+      let best = idxs.reduce((a, b) => (minMarginOf(tripPatterns[b]) > minMarginOf(tripPatterns[a]) ? b : a));
+      for (const i of idxs) {
+        const pm = pMakeOf(i);
+        if (pm != null && pm >= TWIN_TIGHT_OK && arr(i) < arr(best) - 60_000) best = i;
+      }
+      const bp = tripPatterns[best];
+      const others: TwinOther[] = [];
+      for (const i of idxs) {
+        if (i === best) continue;
+        mergedAway.add(patternKey(tripPatterns[i]));
+        const q = tripPatterns[i];
+        const board = q.legs.filter((l) => l.mode !== "foot")[1];
+        // Senere fremme og knappere bytte enn kortet: aldri et bedre valg.
+        if (arr(i) > arr(best) + 60_000) continue;
+        others.push({
+          stop: transferStops(q), minMargin: minMarginOf(q), arrMs: arr(i),
+          boardMs: board ? new Date(board.expectedStartTime).getTime() : arr(i),
+          boardName: board ? simpleLegName(board) : "",
+          pMake: pMakeOf(i),
+        });
+      }
+      if (others.length > 0) twinInfo.set(patternKey(bp), { stop: transferStops(bp), minMargin: minMarginOf(bp), arrMs: arr(best), others });
+    }
+    return { mergedAway, twinInfo };
+  }, [tripPatterns, p80Reports]);
+
   const { safestKey, safeVerdict } = useMemo(() => {
     const none = { safestKey: null as string | null, safeVerdict: null as null | { kind: "latest" | "none"; depMs?: number; arrMs?: number } };
     if (tripPatterns.length < (arrivalDeadline != null ? 1 : 2)) return none;
     const ready: { k: string; arrMs: number; depMs: number }[] = [];
     for (const p of tripPatterns) {
+      if (mergedAway.has(patternKey(p))) continue;
       const r = p80Reports.get(patternKey(p));
       if (!r || r.pending) return none;
       // Vent på plan B der kortet ba om den (samme regel som enkel visning).
@@ -3947,7 +4000,7 @@ export default function TripPlanner() {
     if (ready.length < 2) return none;
     const best = ready.reduce((a, b) => (b.arrMs < a.arrMs ? b : a));
     return { safestKey: best.k, safeVerdict: null };
-  }, [tripPatterns, p80Reports, arrivalDeadline, planB]);
+  }, [tripPatterns, p80Reports, arrivalDeadline, planB, mergedAway]);
   const displayOrder = useMemo(() => {
     const idx = tripPatterns.map((_, i) => i);
     if (sortMode !== "safe") return idx;
@@ -4013,13 +4066,16 @@ export default function TripPlanner() {
       window.removeEventListener("focus", returning);
     };
   }, []);
-  const [walkSpeedKmh, setWalkSpeedKmh] = useState(5);
+  const [walkSpeedKmh, setWalkSpeedState] = useState(() => readNumPref("sentur_gangfart", 5, 2, 8));
+  const setWalkSpeedKmh = (v: number) => { setWalkSpeedState(v); writePref("sentur_gangfart", String(v)); };
   // Probability-only filters (don't affect Entur routing):
   // - transferMarginMin: extra buffer the user wants on top of pure walk time (e.g. 5 min)
   // - sprintSpeedKmh: pace used when running the "spurt" scenario; defaults to walk speed
   //   so that a sprint = walking at the chosen pace + 30 sec margin, until user overrides.
-  const [transferMarginMin, setTransferMarginMin] = useState(5);
-  const [sprintSpeedKmh, setSprintSpeedKmh] = useState<number | null>(12);
+  const [transferMarginMin, setTransferMarginState] = useState(() => readNumPref("sentur_byttemargin", 5, 0, 15));
+  const setTransferMarginMin = (v: number) => { setTransferMarginState(v); writePref("sentur_byttemargin", String(v)); };
+  const [sprintSpeedKmh, setSprintSpeedState] = useState<number | null>(() => readNumPref("sentur_spurt", 12, 2, 20));
+  const setSprintSpeedKmh = (v: number) => { setSprintSpeedState(v); writePref("sentur_spurt", String(v)); };
 
   // Sprint speed must always be ≥ walk speed (you can't "sprint" slower than your walk).
   // When walk speed increases past the current sprint setting, bump sprint up to match.
@@ -4032,7 +4088,8 @@ export default function TripPlanner() {
   const [maxTransfers, setMaxTransfers] = useState("any");
   const [transferSlack, setTransferSlack] = useState("default");
   const [selectedModes, setSelectedModes] = useState<string[]>(["bus", "tram", "rail", "metro", "water", "coach", "air"]);
-  const [wheelchairAccessible, setWheelchairAccessible] = useState(false);
+  const [wheelchairAccessible, setWheelchairState] = useState(() => readNumPref("sentur_rullestol", 0, 0, 1) === 1);
+  const setWheelchairAccessible = (on: boolean) => { setWheelchairState(on); writePref("sentur_rullestol", on ? "1" : "0"); };
 
   // Hvilke persentil-kolonner som vises per stopp (alle på som standard)
   const [showPct, setShowPct] = useState({ p50: true, p80: true, p95: true });
@@ -4213,6 +4270,7 @@ export default function TripPlanner() {
     let done = 0;
     tripPatterns.forEach((p, idx) => {
       const k = patternKey(p);
+      if (mergedAway.has(k)) { done++; return; }
       const r = p80Reports.get(k);
       if (!r || r.pending) return;
       // Venter på reserven, eller på at kortet har regnet den inn.
@@ -4252,7 +4310,7 @@ export default function TripPlanner() {
     if (known.length === 0) return { kind: "no-data" } as Ans;
     const best = known.reduce((a, b) => (b.arrMs! < a.arrMs! || (b.arrMs === a.arrMs && b.depMs > a.depMs) ? b : a));
     return { kind: "pick", ...best } as Ans;
-  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB]);
+  }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB, mergedAway]);
 
   // For revisjonen (pipeline/replay_trips.py --app): appens valg og
   // sannsynligheter i en form skriptet kan sammenligne med avspillingen.
@@ -4801,8 +4859,8 @@ export default function TripPlanner() {
   return (
     <Layout>
       <div className="space-y-6 animate-in fade-in duration-500">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b-2 border-foreground pb-3">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b-2 border-foreground pb-3">
+          <div className="min-w-0 mr-auto">
             <h2 className="text-[2rem] leading-none font-extrabold tracking-[-0.03em]">
               {simple ? "Når må jeg dra?" : "Reiseplanlegger"}
             </h2>
@@ -4821,7 +4879,34 @@ export default function TripPlanner() {
           >
             {simple ? "Vis alle tall" : "Enkel visning"}
           </button>
+          <button
+            type="button"
+            className="text-sm font-medium underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground"
+            aria-expanded={showSettings}
+            onClick={() => setShowSettings(!showSettings)}
+          >
+            Innstillinger
+          </button>
         </div>
+
+        {showSettings && (
+          <TripSettings
+            answerText={answerText} setAnswerText={setAnswerText}
+            risky={risky}
+            setRisky={(on) => {
+              setRisky(on);
+              // Knappe bytter krever 0 min-søket: søk på nytt med en gang
+              // (neste tick, så mutationFn leser den nye verdien).
+              if (on && tripPatterns.length > 0) setTimeout(() => tripMutation.mutate(undefined), 0);
+            }}
+            walkSpeedKmh={walkSpeedKmh} setWalkSpeedKmh={setWalkSpeedKmh}
+            sprintSpeedKmh={sprintSpeedKmh ?? walkSpeedKmh} setSprintSpeedKmh={setSprintSpeedKmh}
+            transferMarginMin={transferMarginMin} setTransferMarginMin={setTransferMarginMin}
+            wheelchair={wheelchairAccessible} setWheelchair={setWheelchairAccessible}
+            hasResults={tripPatterns.length > 0}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
 
         {/* Search form */}
         <Card>
@@ -5015,75 +5100,11 @@ export default function TripPlanner() {
                   </div>
                 </div>
 
+                <p className="text-xs text-muted-foreground">
+                  Gangfart, knappe bytter og universell utforming står under{" "}
+                  <button type="button" className="underline underline-offset-2" onClick={() => setShowSettings(true)}>Innstillinger</button>.
+                </p>
                 <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
-                  {/* Walking speed slider */}
-                  <div className="col-span-2 md:col-span-1">
-                    <Label className="text-xs text-muted-foreground">
-                      Ganghastighet: {walkSpeedKmh.toFixed(1)} km/t
-                    </Label>
-                    <div className="pt-2 px-1">
-                      <Slider
-                        value={[walkSpeedKmh]}
-                        onValueChange={(v) => setWalkSpeedKmh(v[0])}
-                        min={0}
-                        max={20}
-                        step={0.1}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[9px] text-muted-foreground/60 mt-1">
-                      <span>0</span>
-                      <span>10</span>
-                      <span>20 km/t</span>
-                    </div>
-                  </div>
-
-                  {/* Sprint speed slider — affects only "spurt"-overgangssannsynlighet */}
-                  <div className="col-span-2 md:col-span-1">
-                    <Label className="text-xs text-muted-foreground">
-                      Spurt-tempo: {(sprintSpeedKmh ?? walkSpeedKmh).toFixed(1)} km/t
-                    </Label>
-                    <div className="pt-2 px-1">
-                      <Slider
-                        value={[sprintSpeedKmh ?? walkSpeedKmh]}
-                        onValueChange={(v) => setSprintSpeedKmh(v[0])}
-                        min={walkSpeedKmh}
-                        max={20}
-                        step={0.1}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[9px] text-muted-foreground/60 mt-1">
-                      <span>{walkSpeedKmh.toFixed(0)}</span>
-                      <span>{((walkSpeedKmh + 20) / 2).toFixed(0)}</span>
-                      <span>20 km/t</span>
-                    </div>
-                  </div>
-
-                  {/* User transfer margin — only affects probability shown, not Entur routing */}
-                  <div className="col-span-2 md:col-span-1">
-                    <Label className="text-xs text-muted-foreground flex items-center gap-1">
-                      Overgangsmargin: {transferMarginMin} min
-                      <InfoTip>
-                        Hvor mye slark <strong>du</strong> vil ha utover ren gangtid ved bytte.
-                        Påvirker <strong>kun sannsynligheten</strong> som vises («Med {transferMarginMin} min
-                        margin») — den endrer ikke hvilke reiser du får opp. Sendes ikke til Entur.
-                      </InfoTip>
-                    </Label>
-                    <div className="pt-2 px-1">
-                      <Slider
-                        value={[transferMarginMin]}
-                        onValueChange={(v) => setTransferMarginMin(v[0])}
-                        min={0}
-                        max={15}
-                        step={1}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[9px] text-muted-foreground/60 mt-1">
-                      <span>0</span>
-                      <span>5</span>
-                      <span>15 min</span>
-                    </div>
-                  </div>
-
                   {/* Max transfers */}
                   <div>
                     <Label className="text-xs text-muted-foreground">Maks overganger</Label>
@@ -5129,49 +5150,6 @@ export default function TripPlanner() {
                     </Select>
                   </div>
 
-                  {/* Knappe bytter («risky mode») */}
-                  <div className="flex items-end">
-                    <button
-                      type="button"
-                      aria-pressed={risky}
-                      onClick={() => {
-                        const on = !risky;
-                        setRisky(on);
-                        // Knappe bytter krever 0 min-søket: søk på nytt med en gang
-                        // (neste tick, så mutationFn leser den nye verdien).
-                        if (on && tripPatterns.length > 0) setTimeout(() => tripMutation.mutate(undefined), 0);
-                      }}
-                      className={cn(
-                        "flex items-center gap-2 px-3 py-2 rounded-md text-xs border transition-colors w-full h-9",
-                        risky
-                          ? "bg-primary/10 text-primary border-primary/30"
-                          : "bg-muted/50 text-muted-foreground border-border hover:bg-muted",
-                      )}
-                    >
-                      Vis knappe bytter
-                      <InfoTip>
-                        Tar med bytter med under 2 min margin, og viser hvor tidlig du er fremme
-                        hvis du rekker et usikkert bytte («med flaks»). For deg som heller løper
-                        enn venter. Huskes i denne nettleseren.
-                      </InfoTip>
-                    </button>
-                  </div>
-
-                  {/* Wheelchair */}
-                  <div className="flex items-end">
-                    <button
-                      onClick={() => setWheelchairAccessible(!wheelchairAccessible)}
-                      className={cn(
-                        "flex items-center gap-2 px-3 py-2 rounded-md text-xs border transition-colors w-full h-9",
-                        wheelchairAccessible
-                          ? "bg-primary/10 text-primary border-primary/30"
-                          : "bg-muted/50 text-muted-foreground border-border hover:bg-muted",
-                      )}
-                    >
-                      <Accessibility className="h-4 w-4" />
-                      Universell utforming
-                    </button>
-                  </div>
                 </div>
 
                 {/* Statistikkperiode — hvilke historiske dager tallene bygger på.
@@ -5426,6 +5404,13 @@ export default function TripPlanner() {
                     </div>
                     <p className="text-[15px] leading-snug">
                       {describeTripSimple(p)}.{" "}
+                      {(() => {
+                        // Bare stedet — den raskere varianten står på kortet.
+                        const same = twinInfo.get(patternKey(p))?.others.filter((o) => Math.abs(o.arrMs - twinInfo.get(patternKey(p))!.arrMs) < 60_000) ?? [];
+                        return same.length > 0
+                          ? <>Du kan også bytte på {same.map((o) => o.stop).join(" eller ")}, men {twinInfo.get(patternKey(p))!.stop} gir mest tid. </>
+                          : null;
+                      })()}
                       {arrivalDeadline != null
                         ? <>Da er du fremme før {t(arrivalDeadline)} {freq}.</>
                         : ans.arrMs != null
@@ -5503,7 +5488,7 @@ export default function TripPlanner() {
                         ? "Basert på operatørens egne punktlighetstall."
                         : "Basert på hvordan de samme avgangene har gått de siste ukene."}
                       {" "}
-                      <button type="button" onClick={() => setAnswerText(false)}
+                      <button type="button" onClick={() => setAnswerText(false)} title="Kan endres under Innstillinger"
                         className="underline underline-offset-2 hover:text-foreground whitespace-nowrap">
                         Vis bare kortene
                       </button>
@@ -5532,7 +5517,7 @@ export default function TripPlanner() {
           <>
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-lg font-semibold">
-                {tripPatterns.length} reiseforslag
+                {tripPatterns.length - mergedAway.size} reiseforslag
                 {(duckData?.size ?? 0) > 0 && (
                   <span className="text-sm font-normal text-muted-foreground ml-2">
                     med historiske forsinkelsesdata
@@ -5611,13 +5596,18 @@ export default function TripPlanner() {
                 {tripMutation.isPending ? "Leter..." : "Tidligere avganger"}
               </Button>
             )}
-            {(simple ? simpleOrder : displayOrder).map((i, pos) => {
+            {(() => {
+              const order = simple ? simpleOrder : displayOrder;
+              return [...order.filter((i) => !mergedAway.has(patternKey(tripPatterns[i]))),
+                ...order.filter((i) => mergedAway.has(patternKey(tripPatterns[i])))];
+            })().map((i, pos) => {
               const pattern = tripPatterns[i];
               const pk = patternKey(pattern);
               // Enkel visning viser tre kort, men ALLE må monteres: det er
               // kortene som regner ut og rapporterer ankomsttidene anbefalingen
-              // velger mellom. De øvrige skjules bare.
-              const hiddenInSimple = simple && !showAllSimple && pos >= 3;
+              // velger mellom. De øvrige skjules bare — også forslag med samme
+              // tog som et annet kort (mergedAway), som alltid ligger bakerst.
+              const hiddenInSimple = mergedAway.has(pk) || (simple && !showAllSimple && pos >= 3);
               return (
               <div key={pk} className={hiddenInSimple ? "hidden" : undefined}>
               <TripCard
@@ -5671,17 +5661,18 @@ export default function TripPlanner() {
                 deadlineMs={arrivalDeadline}
                 planB={planB.get(pk)}
                 risky={risky}
+                twin={twinInfo.get(pk)}
               />
               </div>
               );
             })}
-            {simple && !showAllSimple && tripPatterns.length > 3 && (
+            {simple && !showAllSimple && tripPatterns.length - mergedAway.size > 3 && (
               <Button variant="outline" size="sm" className="w-full" onClick={() => setShowAllSimple(true)}>
                 <ChevronDown className="h-4 w-4 mr-1.5" />
-                Vis {tripPatterns.length - 3} andre forslag
+                Vis {tripPatterns.length - mergedAway.size - 3} andre forslag
               </Button>
             )}
-            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length <= 3) && (
+            {pageCursors.next && (!simple || showAllSimple || tripPatterns.length - mergedAway.size <= 3) && (
               <Button
                 variant="outline"
                 size="sm"

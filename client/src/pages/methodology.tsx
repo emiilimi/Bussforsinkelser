@@ -961,11 +961,6 @@ export default function Methodology() {
                     file="useFallbackChain()"
                   />
                   <WiringRow
-                    ui="Forsinkelse-langs-ruten-grafen"
-                    source="Samme persentiler som stopplista, men for alle stopp på ruten"
-                    file="PlanNodeDetails → PlanDelayChart"
-                  />
-                  <WiringRow
                     ui="Antall dager i datagrunnlaget"
                     source="COUNT(DISTINCT date) over hele det registrerte datasettet"
                     file="«duck-data-range»"

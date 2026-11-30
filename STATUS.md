@@ -5,6 +5,49 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (3): Innstillinger, like kort slått sammen, plan-treet i ord
+
+**Innstillinger** (lenke ved «Vis alle tall», `components/trip-settings.tsx`):
+personlige valg som huskes i nettleseren — svaret i tekst eller bare kort,
+knappe bytter, gangfart, løpefart, ekstra tid ved bytte, universell
+utforming. Flyttet UT av «Flere filtre», som nå bare har det som gjelder
+reisen (transportmidler, maks overganger, overgangstid til Entur,
+statistikkperiode). Skillet: hører valget til deg, står det i Innstillinger.
+Framtidige vekter (få bytter / kortest reisetid / kortest gange, sykkel)
+hører hjemme der. Gangfart/rullestol gjelder fra neste søk (panelet sier det).
+
+**Knappe bytter er PÅ som standard** (Emilie). Bare et uttrykkelig «av»
+(`sentur_knappe_bytter = "0"`) slår det av.
+
+**Like kort slått sammen** (`variantGroupKey`, `TwinLines`): forslag med samme
+første avgang og samme linjer er én reise med varianter — byttested
+(Majorstuen/Stortinget) eller hvilken avgang du bytter til (T-bane 3 10:24
+knapt eller 10:39). Kortet er varianten med mest byttetid; unntak når et
+knappere bytte holder ≥ 9 av 10 dager (`TWIN_TIGHT_OK`) og er fremme før.
+Kortet sier «Kan også byttes på Stortinget – Majorstuen gir mest tid» og
+«Rekker du T-bane 3 kl. 10:24 (ca. 7 av 10 dager): fremme 10:49». De andre
+kortene er montert (skjult) og teller ikke i anbefalingen eller «Vis N andre».
+Kringsjå → Mortensrud (fremme 11:05): 11 → 6 kort.
+
+**Plan-treet (full visning) i ord**: «Rekker du byttet (ca. 7 av 10 dager):
+fremme 11:04» / «Mister du byttet (ca. 3 av 10 dager): ta T-bane 3 kl. 10:45 –
+fremme 11:10 (6 min senere)». Borte: prosenter, «Plan A/B»-merker, «Trengs med
+31 % sannsynlighet» (dobbelt), og «Forventet ankomst: 69 % × 10:52 + 31 % ×
+11:01 ≈ 10:55» — et snitt ingen faktisk opplever.
+
+**Grafen langs ruten er fjernet** (`plan-delay-chart.tsx` slettet — lite
+informativ, Emilie). «Se tidene» viser bare på-/avstigning med ~tid og P80, og
+henter derfor bare de stoppene — før hentet den alle mellomstopp, og
+DuckDB-kostnaden er lineær i antall stopp.
+
+**Ringlinjen igjen (Kringsjå → Skullerud i PRODUKSJON)**: «Din avgang 0 %»,
+ankomst linje 5 10:47 mot avgang linje 3 10:30 hver dag. T-bane 5 er på
+Stortinget 10:22 og igjen 10:46 etter runden; i feeden er 10:22-passeringen
+registrert på en annen quay (`NSR:Quay:11928`), så på perrong 1 (`7256`)
+finnes bare runde to. Rutetidsvernet (`AIMED_MATCH_TOL_MIN`, `084e60b`)
+forkaster slike rader — men det ligger bare på `feat/reise-modell`, ikke i
+produksjon. Preview anbefaler 10:04 via Majorstuen, «rekker byttet».
+
 ## Endringslogg — 2026-11-30 (forts.): færre søk, «knappe bytter»-valg, gå som plan B
 
 **Ekstra-søkene styres av data** (`pipeline/replay_trips.py` mot 29 reiser i
