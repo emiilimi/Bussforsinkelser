@@ -5,6 +5,27 @@
 
 **Sist oppdatert**: 2026-11-30
 
+## Endringslogg — 2026-11-30 (6): ringfiks til prod (venter), forslag uten data, «lite data»-ikon
+
+**Ringlinjene i produksjon**: rutetidsvernet fra `084e60b` er plukket over
+til prod-koden på grenen `fix/ringlinje-prod` (d663e81) — bare ring-delene,
+og forventet tid i stedet for `aimedStartTime` (prod-proxyen henter ikke
+den). Verifisert lokalt mot prod-koden: Kringsjå → Skullerud 10:04, linje
+5 → 3 på Jernbanetorget, «din avgang» 14 % (ankomst 10:48 mot avgang 10:24,
+runde to) → 67 % med riktige tider. Ikke pushet til `reise` ennå.
+
+**Beslutning I (b)**: forslag helt uten data regnes etter rutetiden
+(`qA = lastGrid ?? ZERO_GRID`, `noData` i rapporten) og kan anbefales. Kortet
+sier «Etter rutetiden – vi vet ikke hvor ofte den holder», svaret «Etter
+rutetiden er du fremme …, men vi vet ikke hvor ofte den holder». Forslag med
+målinger for hele reisen går foran (`complete`/`tierOf` i `simpleAnswer`).
+
+**Beslutning D**: `ThinDataTip` — ⓘ ved byttet i enkel visning når byttet
+er anslått uten felles dager eller med færre enn `MARGINAL_PRIOR_DAYS` (10)
+målte dager. Trykk viser hvor mange dager og hva det betyr.
+
+**H utredet** (ikke endret): se docs/brukertester.md.
+
 ## Endringslogg — 2026-11-30 (5): 1 min margin i overgangsanalysen, «for mye pågang»
 
 **Fast margin 5 → 1 min** (`transferMarginMin`, Emilie): brukes bare i

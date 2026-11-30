@@ -452,6 +452,9 @@ type P80Report = {
   hasPlanB?: boolean;
   /** Det vi mangler data om — vises på kortet, skjuler aldri reisen. */
   missing?: string[];
+  /** Ingen strekning har data: ankomsten er rutetiden (beslutning I (b),
+   *  2026-11-30) — kan anbefales, men merkes «vi vet ikke hvor ofte». */
+  noData?: boolean;
   /** Linjer der tallene er operatørens egne (REFERENCE_LINES), ikke våre målinger. */
   references?: ReferenceReliability[];
   /** Hele minutter før første avgang du bør stå på holdeplassen (bussen går
@@ -687,6 +690,37 @@ function transferBasisTitle(transfers: TransferInfo[]): string {
     }
   });
   return parts.join(" ");
+}
+
+/**
+ * «Lite data» (2026-11-30, beslutning D): byttene der under halvparten av
+ * tallet er målt — ingen felles dager, eller færre målte dager enn
+ * MARGINAL_PRIOR_DAYS (anslaget ut fra hver linje for seg teller som så mange
+ * dager, så under det veier anslaget tyngst). Vises som et lite ikon man kan
+ * trykke på, ikke som tekst på kortet.
+ */
+function thinTransfers(transfers: TransferInfo[]): { name: string; days: number }[] {
+  return transfers.filter((t) => !t.broken && t.probs.default >= 0 && (
+    t.model.basis === "marginal" ||
+    (t.model.basis === "blend" && t.model.nEff - MARGINAL_PRIOR_DAYS < MARGINAL_PRIOR_DAYS)
+  )).map((t) => ({
+    name: `${t.fromLine ?? "?"} → ${t.toLine ?? "?"}`,
+    days: t.model.basis === "marginal" ? 0 : Math.round(t.model.nEff - MARGINAL_PRIOR_DAYS),
+  }));
+}
+
+function ThinDataTip({ transfers }: { transfers: TransferInfo[] }) {
+  const thin = thinTransfers(transfers);
+  if (thin.length === 0) return null;
+  return (
+    <InfoTip ariaLabel="Lite data om byttet">
+      <strong>Lite data.</strong>{" "}
+      {thin.map((t) => t.days === 0
+        ? `Byttet ${t.name} har vi ingen dager der begge avgangene er målt.`
+        : `Byttet ${t.name} er målt bare ${t.days} ${t.days === 1 ? "dag" : "dager"}.`).join(" ")}
+      {" "}Tallet er derfor mest anslått ut fra hvor presise linjene er hver for seg, og kan bomme mer enn ellers.
+    </InfoTip>
+  );
 }
 
 /** Overgangsrisiko i vanlige ord — brukes i enkel visning i stedet for prosent. */
@@ -3023,6 +3057,7 @@ function TripCard({
     let lastGrid: QGrid | null = null;
     let hasReal = false;
     let anyTransit = false;
+    let anyGrid = false;
     const missing: string[] = [];
     const references: ReferenceReliability[] = [];
     for (let i = 0; i < pattern.legs.length; i++) {
@@ -3051,12 +3086,17 @@ function TripCard({
         g = anchoredGrid(leg, "end", g);
       }
       if (!g && duckStats) missing.push(simpleLegName(leg));
+      if (g) anyGrid = true;
       qA = maxGrid(qA, g);
       lastGrid = g;
     }
     // Siste legg uten data (flagget i `missing`): regnes etter rutetid, som
-    // andre strekninger uten data — men bare når noe annet i reisen har data.
-    qA = lastGrid ?? (qA ? ZERO_GRID : null);
+    // andre strekninger uten data. Fra 2026-11-30 også når INGEN strekning har
+    // data (beslutning I (b)): før kunne direkte flybuss Trondheim S → Værnes
+    // ikke anbefales, mens bytte-varianten med samme flybuss etter rutetiden
+    // kunne. Kortet og svaret sier «vi vet ikke hvor ofte» (noData).
+    qA = lastGrid ?? ZERO_GRID;
+    const noData = anyTransit && !anyGrid && !!duckStats;
     // Bare gange: ankomsten er kjent.
     if (!anyTransit) qA = ZERO_GRID;
     for (const t of transferAnalysis.transfers) {
@@ -3104,7 +3144,7 @@ function TripCard({
     return {
       estDeparture, estArrival, p80, p80Min, p95Min, medianMin, depResult, arrResult: lastArrResult,
       p80BeyondPlanA, p80ViaPlanB, p80Pending, p80Unadjusted, pMakeAll, p80Level: level,
-      pOnTime, wantsPlanB, assumedMiss, missing, references, boardBuffer, earlyShare, boardLabel,
+      pOnTime, wantsPlanB, assumedMiss, missing, noData, references, boardBuffer, earlyShare, boardLabel,
       boardLive: !!firstTransit && isLive(firstTransit),
     };
   }, [pattern, duckStats, legTimes, transferAnalysis, gapMap, planBInfo, deadlineMs, certainty, legTimesLocal]);
@@ -3140,6 +3180,7 @@ function TripCard({
       assumedMiss: estimatedTimes.assumedMiss,
       hasPlanB: planBInfo !== undefined,
       missing: estimatedTimes.missing,
+      noData: estimatedTimes.noData,
       references: estimatedTimes.references,
       boardBuffer: estimatedTimes.boardBuffer,
       earlyShare: estimatedTimes.earlyShare,
@@ -3151,7 +3192,7 @@ function TripCard({
   }, [estimatedTimes.p80Pending, estimatedTimes.p80BeyondPlanA, reportArrivalMs, reportP95Ms, reportMedianMs,
       estimatedTimes.pMakeAll, estimatedTimes.wantsPlanB, estimatedTimes.assumedMiss, pOnTimeKey, missingKey, refsKey, duckStats,
       planBInfo, estimatedTimes.boardBuffer.normal, estimatedTimes.boardBuffer.high, estimatedTimes.earlyShare,
-      estimatedTimes.boardLabel, estimatedTimes.boardLive]);
+      estimatedTimes.boardLabel, estimatedTimes.boardLive, estimatedTimes.noData]);
 
   return (
     <Card className={cn("transition-colors", simple
@@ -3217,6 +3258,12 @@ function TripCard({
                   <span className="text-muted-foreground inline-flex items-center gap-1">
                     <Loader2 className="h-3 w-3 animate-spin" /> Sjekker hvor ofte den holder …
                   </span>
+                ) : estimatedTimes.noData ? (
+                  <span className="text-muted-foreground">
+                    {deadlineMs != null && new Date(pattern.expectedEndTime).getTime() <= deadlineMs
+                      ? <>Fremme før {formatTime(new Date(deadlineMs).toISOString())} etter rutetiden – vi vet ikke hvor ofte</>
+                      : <>Etter rutetiden – vi vet ikke hvor ofte den holder</>}
+                  </span>
                 ) : deadlineMs != null && estimatedTimes.pOnTime ? (() => {
                   // «Fremme kl.»: hvor ofte du er fremme før fristen, i ord.
                   const p = estimatedTimes.pOnTime[certainty];
@@ -3256,6 +3303,7 @@ function TripCard({
                     {tw.text}
                   </TipBadge>
                 ) : null}
+                {!likelyMiss && tw && pMake != null && <ThinDataTip transfers={transferAnalysis.transfers} />}
                 {estimatedTimes.pMakeAll == null && !likelyMiss && transferAnalysis.hasTransfers && gapMap && (
                   <TipBadge className={missCls} tip="Vi har verken målinger av byttet eller av linjen du kommer med. Regnet som om du mister det, når vi vet når neste avgang går.">
                     Mangler data om byttet
@@ -4313,6 +4361,9 @@ export default function TripPlanner() {
     type Cand = {
       idx: number; depMs: number; arrMs: number | null; medianMs: number | null;
       pOnTime: number | null; viaPlanB: boolean; pMake: number;
+      /** Målinger for hver strekning (manglende bytter teller ikke — de regnes
+       *  pessimistisk med plan B). */
+      complete: boolean;
     };
     const all: Cand[] = [];
     let done = 0;
@@ -4334,14 +4385,21 @@ export default function TripPlanner() {
         pOnTime: r.pOnTime?.[certainty] ?? null,
         viaPlanB: !!pb && (r.assumedMiss === true || (r.pMakeAll ?? 1) < PLAN_B_BELOW),
         pMake: r.assumedMiss ? 0 : r.pMakeAll ?? 1,
+        complete: !(r.missing ?? []).some((m) => !m.startsWith("byttet")),
       });
     });
     if (done < tripPatterns.length) return { kind: "pending", done, total: tripPatterns.length } as Ans;
+    // Strekninger uten data regnes etter rutetiden (beslutning I (b)) og ser
+    // derfor alltid presise ut. Forslag med målinger for HELE reisen går
+    // foran; de andre velges bare når ingen med full data holder. Uten denne
+    // regelen anbefalte Trondheim S → Værnes fremme 18:30 flybussen 17:32
+    // («vi vet ikke hvor ofte») foran buss 70 kl. 17:17, som holder fire av fem.
+    const tierOf = (cs: Cand[]) => (cs.some((c) => c.complete) ? cs.filter((c) => c.complete) : cs);
 
     if (arrivalDeadline != null) {
       const known = all.filter((c) => c.pOnTime != null);
       if (known.length === 0) return { kind: "no-data" } as Ans;
-      const ok = known.filter((c) => c.pOnTime! >= MIN_ON_TIME[certainty]);
+      const ok = tierOf(known.filter((c) => c.pOnTime! >= MIN_ON_TIME[certainty]));
       if (ok.length === 0) {
         const best = known.reduce((a, b) => (b.pOnTime! > a.pOnTime! ? b : a));
         return { kind: "none-in-time", bestIdx: best.idx, bestP: best.pOnTime } as Ans;
@@ -4354,7 +4412,7 @@ export default function TripPlanner() {
       });
       return { kind: "pick", ...best } as Ans;
     }
-    const known = all.filter((c) => c.arrMs != null);
+    const known = tierOf(all.filter((c) => c.arrMs != null));
     if (known.length === 0) return { kind: "no-data" } as Ans;
     const best = known.reduce((a, b) => (b.arrMs! < a.arrMs! || (b.arrMs === a.arrMs && b.depMs > a.depMs) ? b : a));
     return { kind: "pick", ...best } as Ans;
@@ -5388,7 +5446,8 @@ export default function TripPlanner() {
                 // Si fra om en senere avreise som er nesten like tidlig fremme.
                 const arrOf = (q: TripPattern) => {
                   const rr = p80Reports.get(patternKey(q));
-                  return rr && !rr.pending ? (certainty === "high" ? rr.p95ArrivalMs ?? null : rr.arrivalMs) : null;
+                  // Uten data (rutetid) teller som ukjent i «heller senere»/«raskere»-setningene.
+                  return rr && !rr.pending && !rr.noData ? (certainty === "high" ? rr.p95ArrivalMs ?? null : rr.arrivalMs) : null;
                 };
                 const pDep = new Date(p.expectedStartTime).getTime();
                 const later = arrivalDeadline == null && ans.arrMs != null
@@ -5455,7 +5514,11 @@ export default function TripPlanner() {
                     <p className="text-[15px] leading-snug">
                       {describeTripSimple(p)}.{" "}
 
-                      {arrivalDeadline != null
+                      {r?.noData
+                        ? arrivalDeadline != null
+                          ? <>Etter rutetiden er du fremme før {t(arrivalDeadline)}, men vi vet ikke hvor ofte den holder.</>
+                          : <>Etter rutetiden er du fremme <strong className="font-mono">{t(new Date(p.expectedEndTime).getTime())}</strong>, men vi vet ikke hvor ofte den holder.</>
+                        : arrivalDeadline != null
                         ? <>Da er du fremme før {t(arrivalDeadline)} {freq}.</>
                         : ans.arrMs != null
                           ? <>Da er du fremme innen <strong className="font-mono">{t(ans.arrMs)}</strong> {how}.</>
@@ -5515,7 +5578,9 @@ export default function TripPlanner() {
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground border-t pt-2">
-                      {arrivalDeadline != null
+                      {r?.noData
+                        ? "Ingen forslag med målinger for hele reisen rekker fram, så dette er rutetidene."
+                        : arrivalDeadline != null
                         ? !tripPatterns.some((q) => new Date(q.expectedStartTime).getTime() > new Date(p.expectedStartTime).getTime())
                           ? `Senere avganger er ikke fremme før ${t(arrivalDeadline)} etter rutetiden.`
                           : allLaterUnknown
@@ -5528,7 +5593,9 @@ export default function TripPlanner() {
                           : faster
                             ? "Det er det raskeste forslaget vi har nok data til å regne på."
                             : "Ingen av de andre forslagene kommer tryggere frem."}
-                      {" "}{refs.length > 0 && refs.length >= p.legs.filter((l) => l.mode !== "foot").length
+                      {" "}{r?.noData
+                        ? null
+                        : refs.length > 0 && refs.length >= p.legs.filter((l) => l.mode !== "foot").length
                         ? "Basert på operatørens egne punktlighetstall."
                         : "Basert på hvordan de samme avgangene har gått de siste ukene."}
                       {" "}

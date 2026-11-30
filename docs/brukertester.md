@@ -76,7 +76,9 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
 - **C. fornerder.sentur.no** — koden gjør nå den tekniske visningen til
   standard på det domenet. Domenet må legges til som custom domain på
   Cloudflare-workeren (Emilie).
-- **D. «(anslått)»** på overgangsmerket betyr «få målte dager, supplert med
+- ~~**D. «(anslått)»**~~ ✅ 30.11: teksten er borte; et lite ⓘ-ikon («Lite
+  data») ved byttet når færre enn 10 dager er målt (da veier anslaget mest).
+  Var: «(anslått)» på overgangsmerket betyr «få målte dager, supplert med
   hvor presise linjene er hver for seg». Bør vi si det i klartekst i
   stedet, f.eks. «(lite data)»?
 - **E. App** — se `docs/app-store.md`. Anbefaling: PWA først.
@@ -101,12 +103,22 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   alternativ bare vinner når det er ≤ ~2–3 min tidligere. Skal straffen
   være større (f.eks. 10 min) når byttet ryker mer enn halvparten av dagene?
   Krever ny kjøring av reiselaboratoriet før endring.
+  **Utredet 30.11** (200 reiser i reiselaboratoriet, avspilte tall): straffen
+  som andel av reisetiden. 25 % (min. 3 min) endrer 6 av 200 valg: avreise
+  snitt 3 min tidligere (maks 10), bytte som ryker 46 % → 1 %. Men 2 av 6
+  blir oftere for sene (oslo-008 0,90 → 0,74, stavanger-002 0,95 → 0,89) —
+  straffen bytter da «fremme i tide» mot «slipper å stole på plan B». Fast
+  10 min: 5 endret; 15 min: 10. Venter på Emilie.
 - **I. Forslag der det viktigste legget mangler data.** Trondheim S →
   Værnes (51): bytte-varianten med flybussen regnet etter rutetiden
   anbefales, mens samme flybuss direkte ikke kan anbefales. Alternativer:
   (a) som nå; (b) regn også forslag helt uten data etter rutetiden, merket
   «vi vet ikke hvor ofte»; (c) ikke anbefal forslag der et legg uten data
   er mer enn halve reisetiden. Jeg heller mot (c).
+  ✅ **(b) valgt 30.11** — med ett tillegg: forslag med målinger for HELE
+  reisen går foran. Uten det anbefalte Trondheim S → Værnes (fremme 18:30)
+  flybussen 17:32 «vi vet ikke hvor ofte» foran buss 70 17:17 som holder
+  nesten alltid, fordi rutetid alltid ser presis ut.
 - ~~**B. Overgangsfilene i produksjon** er fra 23.11.~~ ✅ Nattjobben ble
   kjørt 28.–29.11; produksjonen har data til 27.11 (renset for Skyss'
   ekko-avganger, SJ Norge med). `TRANSFER_MAX_LAG_DAYS` er hevet til 5.
