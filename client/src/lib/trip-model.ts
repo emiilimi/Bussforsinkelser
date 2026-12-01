@@ -26,9 +26,8 @@
  *     Uten plan B regnes miss-grenen som «for sent» — det er det samme som den
  *     gamle arrivalQuantileLevel-regelen (F_A(t) ≥ 0,8/pMake).
  *
- * Og en beslutningsregel: anbefalingen veier hvor tidlig du må dra mot
- * risikoen for å komme for sent (LATE_COST_MIN), i stedet for en fast 80 %-grense. En bane hvert 5.
- * minutt gjør det billig å være forsiktig; en buss i timen gjør det dyrt.
+ * Og en beslutningsregel (fra 2026-12-01, docs/forenkling.md V-a): den
+ * SENESTE avgangen som er fremme i tide minst ON_TIME_TARGET av dagene.
  *
  * Kvantil-rutenettet og transferProbFromMarginals MÅ være identiske med
  * pipeline/backtest_marginal.py, som er grunnlaget for konstantene.
@@ -296,109 +295,25 @@ export function mixtureQuantile(m: ArrivalMixture, level: number): number | null
 export type CertaintyLevel = "normal" | "high";
 
 /**
- * Hvor mange minutters venting det er verdt å unngå å komme for sent.
- *  - normal: én time. Gir omtrent «fire av fem dager» når avgangene går hvert
- *    kvarter, og strengere når de går ofte (forsiktighet er billig).
- *  - high («Viktig avtale»): fem timer — omtrent «19 av 20 dager» ved kvarters-
- *    frekvens.
+ * Valgregelen (Emilie 2026-11-30, docs/forenkling.md V-a): vi anbefaler den
+ * SENESTE avgangen som er fremme før fristen minst så ofte. «Vanlig dag» =
+ * fire av fem dager, «Viktig avtale» = nesten alltid. Grensene er de samme som
+ * ordene i frequencyWords(), så det vi anbefaler og det vi sier, alltid stemmer.
+ *
+ * Erstatter kostnadsregelen (60/300 min straff for å komme for sent, laveste
+ * sjanse 0,6/0,85, plan B-tillegg max(3 min, 20 %) med vern, og unntaket for
+ * forslag uten data). Den var smartere ved hyppige avganger, men vanskelig å
+ * forklare og innstilt på de samme 200 testreisene den ble vurdert på.
  */
-export const LATE_COST_MIN: Record<CertaintyLevel, number> = { normal: 60, high: 300 };
-/** Under dette anbefales ikke en avgang uansett hvor kort ventetiden er. */
-export const MIN_ON_TIME: Record<CertaintyLevel, number> = { normal: 0.6, high: 0.85 };
+export const ON_TIME_TARGET: Record<CertaintyLevel, number> = { normal: 0.775, high: 0.95 };
 
 /**
- * Kostnaden er minuttene fra du DRAR til fristen (reisetid + venting, uansett
- * hvor ventingen skjer) pluss straffen for å komme for sent.
- *
- * Før 2026-11-18 var det ventetiden ved MÅLET (frist − ankomst). Det belønnet
- * reiser som nesten alltid mister byttet men reddes av en plan B fremme like
- * før fristen: Lyderhornsveien → Øvsttun, fremme 20:15, anbefalte 18:14 (bytte
- * som ryker 10 av 10, plan B 70-bussen kl. 20:00) fordi «ventetiden» bare var
- * 4 min — i virkeligheten en time på Nesttun. Nå vinner 19:07 med samme 70-buss.
+ * Tekstrådet: finnes det en avgang høyst så mange minutter før den anbefalte
+ * som er fremme i tide NESTEN ALLTID (når den anbefalte ikke er det), sier vi
+ * det i svaret — det endrer ikke valget.
  */
-export function decisionCost(leadMin: number, pOnTime: number, c: CertaintyLevel, pMake = 1,
-  relianceMin = PLAN_B_RELIANCE_MIN): number {
-  return Math.max(0, leadMin) + LATE_COST_MIN[c] * (1 - pOnTime)
-    + relianceMin * (1 - Math.min(1, Math.max(0, pMake)));
-}
-
-/**
- * Hva det koster (i minutter) å basere seg på at plan B redder deg: en plan
- * der byttet ryker hver gang er verdt litt mindre enn en der det holder, selv
- * om du kommer fram i tide begge veier (stress, ukjent omvei, mer gange).
- *
- * Funnet i reiselaboratoriet 2026-11-24: ved SAMME avgangstid valgte appen
- * varianten med stramt bytte fordi den var planlagt fremme 5 min før —
- * Bergen 07:23 5 → 16E (bytte holder 16 %) foran samme 5-buss med neste 16E
- * (holder 95 %), og Oslo 13:25 310 → 300 → 2 → 5 → 17 (alle bytter holder
- * 9 %) foran 310 → 300 → 1 (66 %). Begge «i tide», men den første er en plan
- * du nesten aldri får gjennomført. 3 min er nok til å snu slike likt-ish-valg,
- * men ikke nok til å la deg dra mer enn noen minutter tidligere for å slippe
- * et bytte som plan B uansett redder.
- */
-export const PLAN_B_RELIANCE_MIN = 3;
-
-/**
- * Straffen vokser med reisen (beslutning H, 2026-11-30): å stole på plan B
- * koster 20 % av reisens typiske tid, minst PLAN_B_RELIANCE_MIN. 3 min fast
- * lot Kristiansand → Arendal (~85 min) anbefale et bytte som ryker 8 av 10
- * dager foran en direktebuss 15 min tidligere.
- *
- * «Typisk tid» = median planlagt reisetid over forslagene, IKKE forslagets
- * egen: det risikable forslaget er ofte det korteste og ville fått minst straff.
- *
- * Brukes sammen med et vern i valget: straffen får aldri velge et forslag som
- * er OFTERE for sent enn det 3-minuttersregelen ville valgt. Uten vernet ble
- * 2 av 6 endrede valg i reiselaboratoriet dårligere i tide (oslo-008 0,90 →
- * 0,74). Med vern, 20 %: 3 av 200 valg endret, alle like eller bedre i tide
- * (snitt 0,97 → 1,00), avreise snitt 5,7 min tidligere, bytte som ryker
- * 50 % → 0 %. Se docs/brukertester.md H.
- */
-export const PLAN_B_RELIANCE_SHARE = 0.2;
-
-export function planBRelianceMin(typicalTripMin: number): number {
-  return Math.max(PLAN_B_RELIANCE_MIN, PLAN_B_RELIANCE_SHARE * typicalTripMin);
-}
-
-/**
- * Når et forslag UTEN målinger for hele reisen likevel kan anbefales foran
- * forslagene med (beslutning I, 2026-11-30): rutetiden må gi nok luft til
- * fristen (noDataMinSlackMin, avhenger av «Vanlig dag»/«Viktig avtale»), OG
- * det må gå minst NO_DATA_GAIN_SHARE av reisens typiske tid senere enn beste
- * forslag med data.
- *
- * Luft-grensen er målt (3 500 forslag MED data i reiselaboratoriet): med
- * 12–20 min luft etter rutetiden holdt de 93 % av dagene, med 5–8 min bare
- * 69 %, under 3 min ~25 %. Rutetid «ser presis ut» — uten luft betyr den lite.
- * Maskeringstest (hvert forslag later etter tur som om det manglet data),
- * 10 %: unntaket slår til i 1,1 %; da holder det 0,85 mot 0,99 for
- * alternativet, og du drar i snitt 13,6 min senere. 20 % ga 0,92 og 16 min.
- */
-export const NO_DATA_GAIN_SHARE = 0.1;
-
-/**
- * Luft-kravet følger samme mål som resten av anbefalingen: «fire av fem
- * dager» på en vanlig dag, «nesten alltid» for en viktig avtale — og vokser
- * med reisen, fordi forsinkelsen i minutter vokser med den.
- *
- * Målt (docs/endestopp-slakk.md, 1,38 mill. bussturer 2.–29.11.2026, delt
- * etter Enturs linjetype). Andel turer mer enn kravet for sent ved endestoppet:
- *   - normal max(10 min, 5 %):  vanlig buss 7 %, flybuss 12 %, ekspress- og
- *     langdistansebuss ~20 %  → omtrent fire av fem også for typene som
- *     oftest mangler data.
- *   - high   max(20 min, 15 %): 1,4 % / 3,6 % / 5,6 % / 4,2 %  → nesten alltid.
- * I reiselaboratoriet (reiser med frist) holdt forslag med 8–12 min luft
- * ~0,83 og med 20–30 min 0,97. Første versjon (max(12 min, 10 %) for begge)
- * var for streng på en vanlig dag og for slapp for en viktig avtale.
- */
-export const NO_DATA_SLACK: Record<CertaintyLevel, { min: number; share: number }> = {
-  normal: { min: 10, share: 0.05 },
-  high: { min: 20, share: 0.15 },
-};
-
-export function noDataMinSlackMin(typicalTripMin: number, c: CertaintyLevel): number {
-  return Math.max(NO_DATA_SLACK[c].min, NO_DATA_SLACK[c].share * typicalTripMin);
-}
+export const SAFER_HINT_MAX_EARLIER_MIN = 10;
+export const SAFER_HINT_LEVEL = ON_TIME_TARGET.high;
 
 export function median(xs: number[]): number {
   if (xs.length === 0) return 0;

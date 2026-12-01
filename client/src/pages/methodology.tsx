@@ -1218,66 +1218,48 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
     items: [
       {
         title: "«Vanlig dag» og «Viktig avtale»",
-        what: <p>Du velger hvor viktig det er å rekke fram. «Vanlig dag» sikter mot omtrent fire av
-          fem dager, «Viktig avtale» mot nesten alltid. Valget styrer alle grensene under.</p>,
+        what: <p>Du velger hvor viktig det er å rekke fram: «Vanlig dag» betyr fremme i tide minst
+          fire av fem dager, «Viktig avtale» nesten alltid. Valget styrer også ankomsttiden vi viser
+          (tiden du er fremme innen fire av fem dager, eller nesten alltid).</p>,
         certainty: "choice",
         basis: <>brukertester i november 2026.</>,
       },
       {
-        title: "Tid mot risiko",
+        title: "Seneste avgang som holder",
         what: <>
-          <p>Entur sorterer etter tid. Vi velger reisen med lavest «kostnad», målt i minutter:</p>
-          <Example>
-            <p>kostnad = minutter fra du drar til fristen
-              + 60 × sjansen for å komme for sent
-              + plan B-tillegget</p>
-          </Example>
-          <p>Å komme for sent koster altså som en ekstra time (fem timer med «Viktig avtale»). En
-            reise som er i tide sjeldnere enn 6 av 10 dager (85 av 100 med «Viktig avtale»),
-            anbefales aldri.</p>
+          <p>Entur sorterer etter tid. Vi anbefaler den seneste avgangen som er fremme før fristen
+            minst fire av fem dager («Vanlig dag») eller nesten alltid, 19 av 20 dager («Viktig
+            avtale»). Holder ingen av forslagene, sier vi det og viser det beste.</p>
+          <p>Finnes det en avgang høyst 10 min tidligere som er fremme nesten alltid, nevner vi den
+            som et råd («Vil du være sikrere: …»). Den endrer ikke valget.</p>
+          <p>Ofte ryker byttet, men du kommer likevel fram i tide med plan B. Da sier svaret rett
+            ut at du bør regne med plan B.</p>
         </>,
-        assumption: <>at det å komme for sent er omtrent like ille som en times ekstra venting.</>,
         certainty: "choice",
-        basis: <>valgt slik at det blir omtrent «fire av fem dager» når bussen går hvert kvarter, og
-          strengere når den går oftere (da koster forsiktighet lite).</>,
+        basis: <>«Fire av fem» og «nesten alltid» er de samme ordene vi bruker i svaret, så det vi
+          anbefaler og det vi sier, stemmer alltid. Tidligere veide vi venting mot risiko med flere
+          innstilte tall; den regelen ble byttet ut 1. desember 2026 fordi den var vanskelig å
+          forklare.</>,
       },
       {
-        title: "Plan B-tillegget",
+        title: "Linjer vi ikke har målinger for",
         what: <>
-          <p>En reise der byttet nesten alltid ryker, er en dårligere plan enn en der det holder,
-            selv om plan B får deg fram i tide begge veier: du står og venter, går en omvei og vet
-            ikke helt hvor du er. Derfor får den et tillegg i kostnaden:</p>
+          <p>Mangler vi historikk for en linje, bruker vi hvor forsinket linjer av samme type og
+            omtrent samme lengde pleier å være: vanlige busser, flybusser, ekspressbusser,
+            langdistansebusser, tog, trikk og T-bane, eller båt. Typen kommer fra Enturs
+            linjeregister. Forslaget får da en vanlig «N av 10», merket «anslått».</p>
           <Example>
-            <p>tillegg = 20 % av reisens typiske lengde (minst 3 min) × sjansen for å miste byttet</p>
-            <p>Reisen tar typisk 50 min, så fullt tillegg er 10 min.</p>
-            <p>Reise X: dra 08:00, byttet holder 2 av 10 dager, men plan B er alltid i tide.
-              Kostnad: 60 + 0 + 10 × 0,8 = <strong>68</strong>.</p>
-            <p>Reise Y: dra 07:55, byttet holder hver dag. Kostnad: 65 + 0 + 0 =
-              {" "}<strong>65</strong>. Vi anbefaler Y.</p>
+            <p>Vanlig buss under 40 min: 4 av 5 turer er høyst 4,7 min forsinket.</p>
+            <p>Ekspressbuss over 90 min: 4 av 5 er høyst 13,6 min forsinket.</p>
           </Example>
-          <p>Tillegget får aldri velge en reise som oftere er for sen enn den vi ellers ville valgt.</p>
         </>,
-        assumption: <>at ulempen ved å havne på plan B vokser med hvor lang reisen er.</>,
-        certainty: "choice",
-        basis: <>prøvd på 200 testreiser: 3 valg endret, alle like ofte eller oftere i tide, avreise i
-          snitt 6 min tidligere.</>,
-      },
-      {
-        title: "Forslag der vi mangler data",
-        what: <>
-          <p>Har vi ikke målinger for en linje, regner vi etter rutetiden og skriver «vi vet ikke hvor
-            ofte». Forslag med data for hele reisen går foran.</p>
-          <p>Unntak: forslaget uten data anbefales likevel hvis det lar deg dra minst 10 % av
-            reisetiden senere, og rutetiden har deg fremme god tid før fristen: minst 10 min før
-            (eller 5 % av reisetiden, om det er mer) på en vanlig dag, minst 20 min før (eller
-            15 %) for en viktig avtale. Da vises det tryggere forslaget med data rett under.</p>
-        </>,
-        assumption: <>at slike linjer er omtrent like ofte forsinket som de linjene vi har målt.</>,
+        assumption: <>at linjene vi mangler data for, er omtrent like ofte forsinket som de vi har
+          målt av samme type.</>,
         certainty: "partly",
-        basis: <>på 1,38 mill. bussturer vi har målt, kom vanlige busser mer enn 10 min (eller 5 %) for
-          sent 7 % av gangene, flybusser 12 % og ekspressbusser rundt 20 %. Flybussene og
-          ekspressbussene vi mangler data for (f.eks. Flybussen Bergen, Nor-Way, Vy) har vi ikke
-          kunnet måle.</>,
+        basis: <>målt på 1,4 mill. turer på alle linjer med data, 2.–29. november 2026, ved nest siste
+          stopp. Flybussene og ekspressbussene vi mangler data for (f.eks. Flybussen Bergen,
+          Nor-Way, Vy) har vi ikke kunnet måle selv. Fly uten data regnes fortsatt etter
+          rutetiden.</>,
       },
     ],
   },

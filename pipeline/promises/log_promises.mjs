@@ -19,7 +19,7 @@
 // på ulike ukedager. Fristen er reisens klokkeslett i dag, eller i morgen hvis den
 // er mindre enn MIN_LEAD_MIN unna.
 
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, appendFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +148,15 @@ async function main() {
   const outFile = join(OUT_DIR, `promises-${ymd(now)}.jsonl`);
   console.log(`${trips.length} reiser mot ${BASE} → ${outFile}`);
 
+  // Hvilken versjon av appen lovet dette? Siste commit på grenen preview-siten
+  // deployer fra (Cloudflare bygger ~20 min etter push — nær nok til å skille
+  // regelendringer fra hverandre i etterkontrollen).
+  let version = null;
+  try {
+    execSync("git fetch -q origin feat/reise-modell", { cwd: ROOT, stdio: "ignore", timeout: 30_000 });
+    version = execSync("git log -1 --format=%h%x20%cI origin/feat/reise-modell", { cwd: ROOT }).toString().trim();
+  } catch { /* uten nett eller git: logg uten versjon */ }
+
   const cdp = await launch();
   let ok = 0, failed = 0;
   try {
@@ -158,7 +167,7 @@ async function main() {
       const date = ymd(d);
       const url = tripUrl(t, date);
       const rec = { loggedAt: new Date().toISOString(), base: BASE, id: t.id, region: t.region,
-        date, time: t.time, url, answers: {} };
+        date, time: t.time, url, version, answers: {} };
       try {
         const started = Date.now();
         await cdp.send("Page.navigate", { url });

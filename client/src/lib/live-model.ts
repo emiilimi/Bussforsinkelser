@@ -20,6 +20,7 @@
 
 import { GRID, type QGrid, referenceFor } from "@/lib/trip-model";
 import type { TripLeg } from "@/lib/trip-shared";
+import { TYPE_DELAY, type TypeGroup } from "@/lib/type-delay";
 
 /**
  * Faktisk − prognose (min) for Enturs expectedDepartureTime, etter hvor lang
@@ -56,6 +57,49 @@ function gridFromQuantiles(q: readonly number[]): QGrid {
     const f = (u - LEVELS[k]) / 0.05;
     return q[k] + (q[k + 1] - q[k]) * f;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Legg uten egen historikk (fra 2026-12-01, docs/forenkling.md M1): målt
+// forsinkelse for linjer av samme type og lengde (lib/type-delay.ts, generert
+// av pipeline/analysis/type_delay_table.py). Erstatter «regn etter rutetiden»,
+// som alltid så presis ut.
+// ---------------------------------------------------------------------------
+
+/** Enturs transportMode + transportSubmode → gruppen i TYPE_DELAY (null = ikke målt, f.eks. fly). */
+export function typeGroupOf(leg: TripLeg): TypeGroup | null {
+  const sub = leg.transportSubmode ?? "";
+  switch (leg.mode) {
+    case "bus":
+      if (sub === "airportLinkBus") return "airportBus";
+      if (sub === "expressBus") return "expressBus";
+      return "bus";
+    case "coach": return "coach";
+    case "tram": case "metro": return "tramMetro";
+    case "rail": return "rail";
+    case "water": return "water";
+    default: return null;
+  }
+}
+
+export const TYPE_GROUP_WORDS: Record<TypeGroup, string> = {
+  bus: "vanlige busser", airportBus: "flybusser", expressBus: "ekspressbusser",
+  coach: "langdistansebusser", tramMetro: "trikk og T-bane", rail: "tog", water: "båter",
+};
+
+const TYPE_GRIDS = TYPE_DELAY.map((r) => ({ ...r, grid: gridFromQuantiles(r.q) }));
+
+/** Forsinkelsesfordeling (min, relativt til rutetid) for et legg ut fra linjetype
+ *  og planlagt lengde. null = typen er ikke målt. */
+export function typeDelayGrid(leg: TripLeg): QGrid | null {
+  const group = typeGroupOf(leg);
+  if (!group) return null;
+  const s = new Date(leg.aimedStartTime ?? leg.expectedStartTime).getTime();
+  const e = new Date(leg.aimedEndTime ?? leg.expectedEndTime).getTime();
+  const dur = (e - s) / 60000;
+  const cells = TYPE_GRIDS.filter((r) => r.group === group);
+  const cell = cells.find((r) => dur < r.maxDurMin) ?? cells[cells.length - 1];
+  return cell ? cell.grid : null;
 }
 
 const ERROR_GRIDS = PROGNOSIS_ERROR.map((b) => ({ maxMin: b.maxMin, grid: gridFromQuantiles(b.q) }));

@@ -3,7 +3,32 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-11-30
+**Sist oppdatert**: 2026-12-01
+
+## Endringslogg — 2026-12-01: løfteloggen, ny valgregel (8/10), legg uten data anslås etter linjetype
+
+**Løfteloggen** (`pipeline/promises/`, se CLAUDE.md): hver dag 07:30 søker den
+ekte appen (preview) 40 faste reiser i hodeløs Chrome og lagrer løftet; etter
+nattjobben spilles hver reise av på dagen den gjaldt. Første 40 reiser logget
+30.11 for 1.12 (alle med svar, p 0,68–1,00). Første etterkontroll: 2.12.
+
+**Forenkling** (`docs/forenkling.md`, Emilies beslutninger 30.11):
+- **V-a** Valgregelen er nå «seneste avgang som er fremme i tide minst fire av
+  fem dager (nesten alltid for viktig avtale)» — `ON_TIME_TARGET` 0,775/0,95,
+  samme grenser som ordene i `frequencyWords`. Tekstråd når en avgang høyst
+  10 min før er fremme nesten alltid (`saferHint`, kort nr. 2). FJERNET:
+  `decisionCost`, `LATE_COST_MIN`, `MIN_ON_TIME`, `PLAN_B_RELIANCE_*` + vern,
+  `NO_DATA_GAIN_SHARE`, `NO_DATA_SLACK`, «trygt alternativ», data-nivåene
+  (forslag med full data foran).
+- **M1** Legg uten historikk får målt forsinkelse for linjer av samme type og
+  lengde (`lib/type-delay.ts`, generert av
+  `pipeline/analysis/type_delay_table.py` fra endestopp-dataene, ved nest
+  siste stopp). Merkes «Anslått: …» på kortet. Fly uten data: fortsatt rutetid.
+- Sjekket lokalt: Trondheim (bosted → Sluppen 08:05) velger 07:30 (87 %) med
+  rådet «dra 07:21 – nesten alltid»; viktig avtale velger 07:21. Trondheim S →
+  Værnes 18:30 velger FB73 17:32 (anslått fire av fem); buss 70 17:17 nevnes
+  ikke lenger (15 min tidligere > rådets 10 min).
+- `__reiseDebug.promise.saferHint` erstatter `safeAlt`; loggen har `version`.
 
 ## Endringslogg — 2026-11-30 (9): metodesiden får «Det vi legger til Enturs reiseplanlegger», luftkrav per nivå
 

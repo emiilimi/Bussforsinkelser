@@ -176,7 +176,7 @@ def main() -> int:
                 shown = None
             out = ride_day(obs, d, c, ready0)
             results.append({
-                "id": r["id"], "region": r["region"], "date": d, "deadline": r["time"], "level": lvl,
+                "id": r["id"], "region": r["region"], "date": d, "version": r.get("version"), "deadline": r["time"], "level": lvl,
                 "kind": kind, "label": c.label(), "dep": c.dep, "p": p,
                 "noData": bool((ans.get("promise") or ans).get("noData")),
                 "shownArrival": shown,
