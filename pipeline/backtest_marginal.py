@@ -39,7 +39,8 @@ PARQUET_DIR = Path(os.environ.get("PARQUET_DIR", ROOT / "data" / "reise-parquet"
 DB_PATH = Path(os.environ.get("DATABASE_PATH", ROOT / "data" / "reise.db"))
 BUFFER = float(os.environ.get("BT_BUFFER", "3"))
 MAX_PAIRS = int(os.environ.get("BT_MAX_PAIRS", "6000"))
-rng = np.random.default_rng(42)
+SEED = int(os.environ.get("BT_SEED", "42"))
+rng = np.random.default_rng(SEED)
 
 # --- Kvantil-rutenett: MÅ være identisk med client/src/lib/trip-model.ts ----
 GRID = np.array([(i + 0.5) / 100 for i in range(100)])
@@ -128,7 +129,7 @@ c.execute("""
 npairs = c.execute("SELECT COUNT(*) FROM pairs").fetchone()[0]
 print("kandidatpar:", npairs, flush=True)
 if npairs > MAX_PAIRS:
-    c.execute(f"CREATE TABLE p AS SELECT * FROM pairs USING SAMPLE {MAX_PAIRS} ROWS (reservoir, 42)")
+    c.execute(f"CREATE TABLE p AS SELECT * FROM pairs USING SAMPLE {MAX_PAIRS} ROWS (reservoir, {SEED})")
 else:
     c.execute("CREATE TABLE p AS SELECT * FROM pairs")
 c.execute("ALTER TABLE p ADD COLUMN pid INTEGER")
@@ -245,6 +246,12 @@ for pid, od in own_by.items():
                 n = len(so) + len(others_pool)
                 r2 = res2[kk]
                 r2["shrink10"].append((shrink - y) ** 2)
+                # M2 (docs/forenkling.md): appen i dag = shrink mot pool, SÅ blandet
+                # med marginalen (n = egne + sammenlignbare, M = 10). Alternativene
+                # er ett lag hver: bare pool-laget, eller egne dager rett mot marginalen.
+                r2["M2_today"].append((((n * shrink + 10 * pm) / (n + 10)) - y) ** 2)
+                r2["M2_poolonly"].append((shrink - y) ** 2)
+                r2["M2_margonly"].append((((len(so) * po + 10 * pm) / (len(so) + 10)) - y) ** 2)
                 for m in MS:
                     r2[f"+marg{m}"].append((((n * shrink + m * pm) / (n + m)) - y) ** 2)
 
@@ -263,6 +270,13 @@ for kk in (1, 3, 5, "all"):
     r = res2.get(kk)
     if r:
         print(f"{str(kk):>5} {len(r['shrink10']):>8} " + " ".join(f"{np.mean(r[x]):9.4f}" for x in cols2))
+
+print("\nM2 - en vekting for bytter (Brier, lavere er bedre). today = pool-lag + marginal-lag;")
+print("      poolonly = bare pool-laget; margonly = egne dager rett mot marginalen")
+for kk in (1, 3, 5, "all"):
+    r = res2.get(kk)
+    if r:
+        print(f"{str(kk):>5} {len(r['M2_today']):>8} " + " ".join(f"{np.mean(r[x]):12.4f}" for x in ["M2_today", "M2_poolonly", "M2_margonly"]))
 
 print("\nKalibrering av marginal-estimatet (spådd vs. faktisk andel som rakk byttet)")
 for b in sorted(calib):

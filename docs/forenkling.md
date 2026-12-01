@@ -129,3 +129,67 @@ uttalt valg.
 | V-c | Knappe bytter | **Beholdes PÅ** (Emilie 30.11). Kommentaren i koden som sier «av» rettes |
 | M1 | Legg uten data: fordeling etter linjetype | **Ja** (Emilie 30.11) |
 | M2–M4 | Én bytte-vekting, én plan B, plan Bs egen historikk | **Tallene først**: kjøres på seed 1 og seed 2 og legges fram før noe endres (Emilie 30.11) |
+| | | M2-tallene og S1 ligger i del 4 (1.12). M3/M4 ikke målt ennå. |
+
+---
+
+## 4. Tallene (1.12.2026)
+
+Brier = gjennomsnittlig kvadrert feil på «rakk du byttet?», lavere er bedre.
+Mål: ekte overganger ved 17 knutepunkter, hverdager 19.6.–30.11., hver dag
+spådd fra alle ANDRE dager. To uavhengige trekk av 6 000 overgangspar (seed 42
+og seed 7). Kjøres med `pipeline/backtest_marginal.py` og
+`pipeline/backtest_rich_pool.py` (`BT_SEED=…`); rå utskrift i
+`data/analysis/m2_brier_runs.txt`.
+
+### M2 — én vekting for bytter
+
+| Egne dager | I dag (to lag) seed 42 / 7 | Bare «sammenlignbare»-laget | Bare «hver buss for seg»-laget |
+|---|---|---|---|
+| 1 | 0,1095 / 0,1134 | 0,1096 / 0,1135 | 0,1202 / 0,1241 |
+| 3 | 0,1095 / 0,1136 | 0,1097 / 0,1138 | 0,1171 / 0,1212 |
+| 5 | 0,1094 / 0,1135 | 0,1097 / 0,1138 | 0,1151 / 0,1191 |
+| alle | 0,1066 / 0,1104 | 0,1066 / 0,1105 | 0,1066 / 0,1105 |
+
+Uten egne dager (bare K sammenlignbare): K = 1 gir 0,2162 med bare
+sammenlignbare, 0,1208 med begge lag (seed 42; seed 7 likt mønster); fra
+K = 10 er forskjellen borte.
+
+**Lesning:** de to lagene gjør jobb i hver sin situasjon. Når du har egne
+dager, gjør «sammenlignbare» nesten all nytten, og laget oppå endrer bare
+fjerde desimal. Når du har få eller ingen sammenlignbare dager, er det laget
+«hver buss for seg» som redder spådommen. Å fjerne ett av dem gjør spådommen
+dårligere et sted. Å slå dem sammen er derfor en omskriving, ikke en
+forenkling: «egne dager, så sammenlignbare, så hver buss for seg, hver veid som
+10 dager». Ingen av tallene ble brukt til å velge 10.
+
+### Rikere «sammenlignbare» (spørsmålet fra metodesiden)
+
+| | Seed 42 | Seed 7 |
+|---|---|---|
+| Nærmeste avgang per dag (i dag) | 0,1128 | 0,1104 |
+| Alle naboavganger ±60 min (8 per dag) | 0,1148 | 0,1125 |
+| Forskjell, 95 % bootstrap over overgangspar | +0,0020 [+0,0016, +0,0025] | +0,0021 [+0,0017, +0,0025] |
+
+Den rikere poolen er dårligere i alle 2 000 trekk i begge seeds, så det er
+ikke tilfeldigheter. Definisjonen fra juli er ikke lagret, så dette er en
+gjenskaping; nivået (0,11 mot julis 0,055) er ikke sammenlignbart, men
+retningen er den samme.
+
+### S1 — ekstra søk med større overgangsmargin (bonusfunn fra seed 2)
+
+| | Seed 1 (innstilt på) | Seed 2 (nye reiser) |
+|---|---|---|
+| Appens ekstra søk gir ≥ 5 min senere avreise, 80 % | 9 av 198 | 2 av 197 |
+| Samme, 95 % | 9 av 197 | 5 av 196 |
+
+Gevinsten krymper på reiser regelen ikke ble innstilt på, som prinsippet sier
+den kan gjøre. Kandidat til å fjernes (sparer 2 Entur-kall per søk).
+
+### M3 og M4 — ikke målt ennå
+
+Avspillingen tar «neste buss fra samme plattform» som plan B, ikke Enturs plan
+B, og den regner ikke appens plan B-spådom. For å sammenligne full visnings
+kjede (P80 + 5 min, plan C/D) med blandingen, og blandingen med plan Bs egen
+historikk, må appens to plan B-modeller skrives om i Python og spås per
+mistet bytte, med samme måldager. Ikke startet.
