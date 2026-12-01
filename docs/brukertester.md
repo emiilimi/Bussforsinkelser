@@ -73,8 +73,8 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
 | 59 | «Regn med at du tar buss 610 … fremme ca. 08:12, i god tid» — 3 min før fristen 08:15. | Enkel visning | ✅ `9f90bb7` — «i god tid» bare med ≥ 10 min, ellers «3 min før fristen» |
 | 60 | Bergen busstasjon → Bergen stasjon: ren gange vist to ganger (fra hovedsøket og tryggere-søket, sekunder skilte). | Kortlista | ✅ `9f90bb7` |
 | 61 | Åsane → Lagunen fremme 05:15: «Ingen reiseforslag funnet». Enturs automatiske søkevindu er for kort når det ikke går noe rundt tiden; siste nattbuss er fremme 01:31. | Søk | ✅ `9f90bb7` — ett nytt søk med 12 timers vindu ved tomt svar |
-| 62 | Linjeanalyse for Ruter-linjer (37) viste «Regner …» i over 100 s i produksjon: linjefilene (`lines/`) finnes ikke på R2, fordi nattjobben kjører fra hovedmappa uten linje-steget. | Linjeanalyse | 🟡 krever at pipelinen flettes inn i hovedmappa (se overlevering) |
-| 63 | Oversikt «Mest presise busslinjer» og Uka «Mest forverret: linje 3811» tar med båtlinja RUT 3811. | Oversikt, Uka | 🟡 rettes av `line_modes.py` når pipelinen er flettet inn (som 62) |
+| 62 | Linjeanalyse for Ruter-linjer (37) viste «Regner …» i over 100 s i produksjon: linjefilene (`lines/`) finnes ikke på R2, fordi nattjobben kjører fra hovedmappa uten linje-steget. | Linjeanalyse | 🟡 hovedmappa spolt fram til dacaae0 1.12 — nattjobben bygger `lines/` fra 2.12 (sjekk `parquet.sentur.no/lines/index.json` → 200) |
+| 63 | Oversikt «Mest presise busslinjer» og Uka «Mest forverret: linje 3811» tar med båtlinja RUT 3811. | Oversikt, Uka | 🟡 flettet inn 1.12 (som 62); `aggregate_stats.py` bruker linjeregisteret også på eldre ukefiler, så summary-steget 2.12 retter det — sjekk Oversikt |
 | 64 | Svalbard lufthavn → Oslo S: ingen forslag — Entur har ingen reiser derfra heller. 404-siden mangler menyen. Søket «Bryggen» gir to like «Bryggen, Bergen». | Søk / 404 | lav prioritet |
 | 12 | Full visning: forklaringsboksen nederst snakker om «Parquet (ZSTD)», «DuckDB-WASM», «89. persentil» — teknisk for vanlige brukere. | Full visning | 🟡 C — greit for fornerder.sentur.no? |
 
