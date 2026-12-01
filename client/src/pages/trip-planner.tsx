@@ -4982,8 +4982,13 @@ export default function TripPlanner() {
             let pMake: number | undefined;
             let nextArrMs: number | undefined;
             if (first && next.legs.filter((l) => l.mode !== "foot").length > 1) {
-              const { makeProb } = await planMakeProb(next, resolvedStatsWindow, duckReady ? duckQuery : NO_DUCK)
-                .catch(() => ({ makeProb: 1 }));
+              // Bare overgangsfilene, og høyst 5 s: svaret venter på reserven,
+              // og DuckDB-veien tar 40–110 s (målt: Gausel → Sola sto fast på
+              // «Sjekker …» da den ble brukt her). Uten data: som før.
+              const { makeProb } = await Promise.race([
+                planMakeProb(next, resolvedStatsWindow, NO_DUCK),
+                new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
+              ]).catch(() => ({ makeProb: 1 }));
               const endMs = new Date(next.expectedEndTime).getTime();
               const after = pats
                 .map((q) => new Date(q.expectedEndTime).getTime())
@@ -5003,6 +5008,7 @@ export default function TripPlanner() {
               arrMs: new Date(next.expectedEndTime).getTime(),
               depMs: new Date(first.expectedStartTime).getTime(),
               label: simpleLegName(first),
+              from: formatStopName(first.fromPlace.name ?? ""),
               pMake, nextArrMs,
             };
           } catch {
@@ -5040,7 +5046,7 @@ export default function TripPlanner() {
       // det samme, og ellers ville forslaget stått og ventet for alltid.
       setPlanB((prev) => new Map(prev).set(k, worst));
     });
-  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway, resolvedStatsWindow, duckReady, duckQuery]);
+  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway, resolvedStatsWindow]);
 
   // Ett-trykks-søk fra «Siste reiser»: sett stopp, tid = nå, avgang — og søk
   // på neste tick (samme triks som URL-gjenopprettingen over: setState er
@@ -5648,7 +5654,7 @@ export default function TripPlanner() {
                       <p className="text-[15px] leading-snug">
                         {pb.walk
                           ? <>Regn med at du mister byttet og går fra {pb.from ?? "byttestedet"} ({Math.round((pb.arrMs - pb.depMs) / 60000)} min)</>
-                          : <>Regn med at du tar {pb.label} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
+                          : <>Regn med at du tar {pb.label}{pb.from ? ` fra ${pb.from}` : ""} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null
                           ? (pbInTime
                             // «i god tid» bare med reell margin: 08:12 mot frist 08:15 er ikke det (brukertest 1.12).
