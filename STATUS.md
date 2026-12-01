@@ -30,6 +30,19 @@ nattjobben spilles hver reise av på dagen den gjaldt. Første 40 reiser logget
   ikke lenger (15 min tidligere > rådets 10 min).
 - `__reiseDebug.promise.saferHint` erstatter `safeAlt`; loggen har `version`.
 
+**G — umulige hopp ved endestoppet** (`drop_last_stop_jumps()` i `ingest.py`,
+kalles fra `compute_delays`, gjelder også `ingest_lite`): ankomsten ved
+endestoppet settes til ukjent når den er >= 10 min mer forsinket enn stoppet
+før, på <= 10 min rutetid. Målt uke 48: 0,9 % av endestopp-radene (~500 per
+dag, 1,8 % av endestopp-avgangene); midt på ruta 23–46× sjeldnere per rad, og
+der holder hoppet seg ved neste stopp (319 av 348 > 30 min) — ekte. Ved
+endestoppet går halvparten igjen på samme avgang >= 3 av 7 dager (RUT 450
+Jessheim vgs. 08:22: +35–42 min etter 1 min rutetid, fire hverdager) mot 6–22 %
+midt på ruta. Testet på 26.11 rekonstruert fra parquet: 507 av 1,73 mill. rader.
+Virker fra neste innhenting etter at grenen er flettet inn i hovedmappa;
+historikken i R2 har hoppene til den eldes ut (35 dager for overgangsfilene)
+eller ryddes. `reise-preview` flettet inn i `feat/reise-modell` (ekkofilteret).
+
 ## Endringslogg — 2026-11-30 (9): metodesiden får «Det vi legger til Enturs reiseplanlegger», luftkrav per nivå
 
 **Metodesiden** (`/metode#endringer`, ny seksjon 2; resten renummerert 3–6):

@@ -230,6 +230,44 @@ def compute_delays(df: pd.DataFrame) -> pd.DataFrame:
     dropped = before - len(df)
     if dropped:
         log.info("  Dropped %d rows with non-NeTEx serviceJourneyId (duplicate echo feed)", dropped)
+    return drop_last_stop_jumps(df)
+
+
+# Ankomsten ved ENDESTOPPET kan ikke alltid stoles på (målt 2026-12-01, uke 48):
+# 0,9 % av endestopp-radene er >= 10 min mer forsinket enn ved stoppet før, på
+# en strekning med <= 10 min rutetid. Midt på ruta skjer det 23–46 ganger
+# sjeldnere per rad, og der HOLDER forsinkelsen seg ved neste stopp (319 av 348
+# hopp > 30 min) — det er ekte kø eller stans. Ved endestoppet går halvparten av
+# hoppene igjen på samme avgang 3 eller flere dager i uka (RUT 450 Jessheim vgs.
+# 08:22 kom «35–42 min for sent» fire hverdager på rad etter 1 min rutetid);
+# midt på ruta 6–22 %. Det er måten endestoppet rapporteres på, ikke kjøringen.
+# Ankomsten (og forsinkelsen som bygger på den) settes derfor til ukjent.
+LAST_STOP_JUMP_MIN = 10
+LAST_STOP_MAX_LEG_MIN = 10
+
+
+def drop_last_stop_jumps(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty or not {"serviceJourneyId", "sequenceNr"} <= set(df.columns):
+        return df
+    keys = ["serviceJourneyId"] + (["operatingDate"] if "operatingDate" in df.columns else [])
+    s = df[df["serviceJourneyId"].notna() & df["sequenceNr"].notna()].sort_values(keys + ["sequenceNr"])
+    if s.empty:
+        return df
+    g = s.groupby(keys, sort=False)
+    prev_delay = s["delay_departure_min"].fillna(s["delay_arrival_min"]).groupby([s[k] for k in keys], sort=False).shift()
+    prev_aimed = s["aimed_dep_ts"].fillna(s["aimed_arr_ts"]).groupby([s[k] for k in keys], sort=False).shift()
+    is_last = s["sequenceNr"] == g["sequenceNr"].transform("max")
+    leg_min = (s["aimed_arr_ts"] - prev_aimed).dt.total_seconds() / 60
+    bad = (is_last & (leg_min <= LAST_STOP_MAX_LEG_MIN)
+           & (s["delay_arrival_min"] - prev_delay >= LAST_STOP_JUMP_MIN))
+    idx = s.index[bad.fillna(False)]
+    if len(idx):
+        df = df.copy()
+        df.loc[idx, "delay_arrival_min"] = float("nan")
+        df.loc[idx, "dwell_time_sec"] = float("nan")
+        df.loc[idx, "delay_min"] = df.loc[idx, "delay_departure_min"]
+        log.info("  Ankomst ved endestopp satt til ukjent for %d rader (hopp >= %d min på <= %d min rutetid)",
+                 len(idx), LAST_STOP_JUMP_MIN, LAST_STOP_MAX_LEG_MIN)
     return df
 
 
