@@ -288,6 +288,19 @@ export function mixtureQuantile(m: ArrivalMixture, level: number): number | null
   return hi;
 }
 
+/** En blanding som rutenett (kvantilene på GRID-nivåene) — for å bruke en
+ *  usikker reserve (som selv har et bytte) som plan B i en ny blanding. */
+export function mixtureGrid(m: ArrivalMixture): QGrid {
+  const out: number[] = [];
+  for (const level of GRID) {
+    const q = mixtureQuantile(m, level);
+    out.push(q ?? (out.length ? out[out.length - 1] : m.a[0]));
+  }
+  // Monoton (avrundingsfeil i halveringssøket)
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i], out[i - 1]);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Beslutning: hvor tidlig du må dra, mot risiko
 // ---------------------------------------------------------------------------

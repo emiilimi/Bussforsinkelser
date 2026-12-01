@@ -65,7 +65,7 @@ const CASES = [
   { id: "bgo-lang", from: "Bergen", to: "Oslo S", when: { day: "+7", time: "20:00", arriveBy: true } },
   // Trondheim, Stavanger, Kristiansand
   { id: "trd-vaernes", from: "Trondheim S", to: "Trondheim lufthavn", when: { day: 0, time: "18:30", arriveBy: true } },
-  { id: "trd-adr", from: "@Klæbuveien 120, Trondheim", to: "Sluppen", when: { day: 1, time: "08:05", arriveBy: true } },
+  { id: "trd-adr", from: "@Klæbuveien 120, Trondheim", to: "Sluppen, Trondheim", when: { day: 1, time: "08:05", arriveBy: true } },
   { id: "trd-trikk", from: "St. Olavs gate", to: "Lian", when: { day: "sat", time: "11:00", arriveBy: false } },
   { id: "svg-tog", from: "Sandnes sentrum", to: "Stavanger stasjon", when: { day: 1, time: "07:45", arriveBy: true } },
   { id: "svg-flybuss", from: "Stavanger sentrum", to: "Stavanger lufthavn", when: { day: 0, time: "19:00", arriveBy: true } },

@@ -59,7 +59,7 @@ import {
 import {
   type QGrid, type TransferBasis, type ReferenceReliability,
   referenceFor, referenceGrid, REFERENCE_DAYS, quantileGrid, maxGrid, shiftGrid, ZERO_GRID,
-  transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile,
+  transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile, mixtureGrid,
   ON_TIME_TARGET, SAFER_HINT_LEVEL, SAFER_HINT_MAX_EARLIER_MIN, frequencyWords, MARGINAL_PRIOR_DAYS,
 } from "@/lib/trip-model";
 import { isLive, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
@@ -599,7 +599,14 @@ function transferStops(p: TripPattern): string {
 /** Reserve når du mister et bytte: planlagt ankomst med neste avgang. */
 /** Reserven når du mister et bytte: neste avgang derfra — eller å gå, når
  *  det er raskere (2026-11-30: Nesttun → Øvsttun, 70-bussen går hver time). */
-type PlanBInfo = { arrMs: number; depMs: number; label: string; walk?: boolean; from?: string };
+type PlanBInfo = {
+  arrMs: number; depMs: number; label: string; walk?: boolean; from?: string;
+  /** Reserven har selv bytter: P(de holder), og ankomsten med alternativet
+   *  etter (eller gange) når de ryker. Før 2026-12-01 ble reserven regnet som
+   *  sikker — Lyderhornsveien → Øvsttun lovet «fire av fem dager» med en
+   *  reserve (610 → 70, 3 min bytte) som holdt 4 av 10 dager (brukertest). */
+  pMake?: number; nextArrMs?: number;
+};
 
 /** «går buss 70 kl. 21:00» / «går du fra Nesttun (22 min)». */
 function planBGoes(pb: PlanBInfo): string {
@@ -804,12 +811,22 @@ function patternKey(p: TripPattern): string {
     .join(",")}`;
 }
 
+/** Ren gange fra to søk (hovedsøk + tryggere-søk) skiller seg bare på
+ *  sekunder og ble vist som to like forslag (brukertest 1.12). */
+function dedupeKey(p: TripPattern): string {
+  if (p.legs.length > 0 && p.legs.every((l) => l.mode === "foot")) {
+    const min = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
+    return `walk|${min(p.expectedStartTime)}|${min(p.expectedEndTime)}`;
+  }
+  return patternKey(p);
+}
+
 /** Fjern duplikater (Entur-sider kan overlappe), bevarer rekkefølge. */
 function dedupePatterns(patterns: TripPattern[]): TripPattern[] {
   const seen = new Set<string>();
   const out: TripPattern[] = [];
   for (const p of patterns) {
-    const key = patternKey(p);
+    const key = dedupeKey(p);
     if (!seen.has(key)) {
       seen.add(key);
       out.push(p);
@@ -945,7 +962,7 @@ function mergeSlackVariants(
       && infos[j].dep >= a.dep && infos[j].arr <= a.arr && infos[j].margin >= a.margin
       && (infos[j].dep > a.dep || infos[j].arr < a.arr || infos[j].margin > a.margin || j < i));
   });
-  return keep.sort((x, y) =>
+  return dedupePatterns(keep).sort((x, y) =>
     new Date(x.expectedStartTime).getTime() - new Date(y.expectedStartTime).getTime()
     || new Date(x.expectedEndTime).getTime() - new Date(y.expectedEndTime).getTime());
 }
@@ -1131,6 +1148,40 @@ type FallbackStep = {
   altOnly: boolean;
 };
 
+/** Planens egen overgangsrisiko — samme empiriske metode som hovedplanen.
+ *  Brukes av plan-treet og av reserven i ankomstmodellen. */
+async function planMakeProb(
+  pattern: TripPattern,
+  statsWindow: ResolvedStatsWindow,
+  dq: DuckQueryFn,
+): Promise<{ makeProb: number; daysMin: number | null }> {
+  let makeProb = 1;
+  let daysMin: number | null = null;
+  const specs = buildTransferSpecsForPattern(pattern, statsWindow);
+  const walks = transferWalkTimes(pattern);
+  for (let t = 0; t < specs.length; t++) {
+    let gaps: number[] = [];
+    let ownGaps: number[] = [];
+    let poolGaps: number[] = [];
+    try {
+      // Overgangsfilene først; uten dem og uten DuckDB → «mangler data»
+      const r = await computeTransferGap(specs[t], dq);
+      gaps = r.gaps;
+      ownGaps = r.actual.gaps;
+      poolGaps = r.pool.gaps;
+    } catch { /* ignorér — behandles som manglende data */ }
+    if (gaps.length > 0) {
+      // Samme samlede estimat som hovedplanen (se shrunkProb)
+      // +2 min som hovedplanens «Rekker du byttet» (probs.default)
+      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + 2);
+      makeProb *= Math.max(0, p);
+      daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
+    }
+    // Uten data antar vi at overgangen går (makeProb uendret) — vises i UI
+  }
+  return { makeProb, daysMin };
+}
+
 /** Er reiseforslaget ren gange (ingen transit-legg)? */
 function isWalkOnlyPattern(p: TripPattern): boolean {
   return p.legs.length > 0 && p.legs.every((l) => l.mode === "foot");
@@ -1198,36 +1249,8 @@ function useFallbackChain(opts: {
       // SJ-ider som allerede er brukt (planen du mister + tidligere fallbacks)
       const usedSjIds = new Set<string>(missedSjId ? [missedSjId] : []);
 
-      // Planens egen overgangsrisiko — samme empiriske metode som hovedplanen
-      const analyzePattern = async (
-        pattern: TripPattern,
-      ): Promise<{ makeProb: number; daysMin: number | null }> => {
-        let makeProb = 1;
-        let daysMin: number | null = null;
-        const specs = buildTransferSpecsForPattern(pattern, statsWindow);
-        const walks = transferWalkTimes(pattern);
-        for (let t = 0; t < specs.length; t++) {
-          let gaps: number[] = [];
-          let ownGaps: number[] = [];
-          let poolGaps: number[] = [];
-          try {
-            // Overgangsfilene først; uten dem og uten DuckDB → «mangler data»
-            const r = await computeTransferGap(specs[t], duckReady ? duckQuery : NO_DUCK);
-            gaps = r.gaps;
-            ownGaps = r.actual.gaps;
-            poolGaps = r.pool.gaps;
-          } catch { /* ignorér — behandles som manglende data */ }
-          if (gaps.length > 0) {
-            // Samme samlede estimat som hovedplanen (se shrunkProb)
-            // +2 min som hovedplanens «Rekker du byttet» (probs.default)
-            const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + 2);
-            makeProb *= Math.max(0, p);
-            daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
-          }
-          // Uten data antar vi at overgangen går (makeProb uendret) — vises i UI
-        }
-        return { makeProb, daysMin };
-      };
+      const analyzePattern = (pattern: TripPattern) =>
+        planMakeProb(pattern, statsWindow, duckReady ? duckQuery : NO_DUCK);
 
       // Gange hentes separat hvis hovedsøket ikke tilbyr det: Entur filtrerer
       // bort gåturer over ca. en halvtime når det finnes buss — men brukeren
@@ -3122,7 +3145,14 @@ function TripCard({
     // Også når reserven tar en ANNEN linje inn (buss 81 i stedet for 31 til
     // Fornebu): i byene er plan A sin forsinkelse et bedre anslag enn rutetid
     // (rutetid prøvd og forkastet i brukertest runde 7).
-    const bGrid = planBInfo ? shiftGrid(lastGrid ?? ZERO_GRID, (planBInfo.arrMs - planAEndMs) / 60000) : null;
+    const bBase = planBInfo ? shiftGrid(lastGrid ?? ZERO_GRID, (planBInfo.arrMs - planAEndMs) / 60000) : null;
+    const bGrid = bBase && planBInfo?.pMake != null && planBInfo.pMake < 1 && planBInfo.nextArrMs != null
+      ? mixtureGrid({
+          pMake: planBInfo.pMake,
+          a: bBase,
+          b: shiftGrid(lastGrid ?? ZERO_GRID, (planBInfo.nextArrMs - planAEndMs) / 60000),
+        })
+      : bBase;
     // Ukjent bytte: med plan B regnes verste fall (du mister det). Uten plan B
     // (full visning henter den ikke) vises plan A ujustert, merket med *.
     const p80Unadjusted = gapsComputed && pMakeAll == null && !bGrid && transferAnalysis.hasTransfers;
@@ -4715,7 +4745,18 @@ export default function TripPlanner() {
         // Ved paginering overstyrer cursoren dateTime/searchWindow hos Entur
         pageCursor: opts?.cursor,
       });
-      const tripData = await tripRes.json();
+      let tripData = await tripRes.json();
+      // Tomt svar på et nytt søk: Enturs dynamiske vindu er for kort når det
+      // ikke går noe i timene rundt tiden («fremme 05:15» fra Åsane ga ingen
+      // forslag, mens siste nattbuss er fremme 01:31 — brukertest 1.12).
+      // Ett nytt forsøk med 12 timers vindu.
+      if (!opts?.cursor && !tripData?.errors?.length && !tripData?.error
+          && (tripData?.data?.trip?.tripPatterns ?? []).length === 0) {
+        const wide = await apiRequest("POST", "/api/trip", {
+          ...tripBody, transferSlack: userSlack, numTripPatterns: 6, searchWindow: 720,
+        }).then((r) => r.json()).catch(() => null);
+        if ((wide?.data?.trip?.tripPatterns ?? []).length > 0) tripData = wide;
+      }
 
       // Surface errors from Entur (e.g. invalid parameters, no routes)
       if (tripData?.errors?.length) {
@@ -4936,6 +4977,20 @@ export default function TripPlanner() {
               })[0];
             if (!next) return null;
             const first = next.legs.find((l) => l.mode !== "foot");
+            // Har reserven selv bytter, regnes de med: rekker du dem ikke,
+            // er du fremme med det neste alternativet Entur ga (eller går).
+            let pMake: number | undefined;
+            let nextArrMs: number | undefined;
+            if (first && next.legs.filter((l) => l.mode !== "foot").length > 1) {
+              const { makeProb } = await planMakeProb(next, resolvedStatsWindow, duckReady ? duckQuery : NO_DUCK)
+                .catch(() => ({ makeProb: 1 }));
+              const endMs = new Date(next.expectedEndTime).getTime();
+              const after = pats
+                .map((q) => new Date(q.expectedEndTime).getTime())
+                .filter((t) => t > endMs + 60_000)
+                .sort((a, b) => a - b)[0];
+              if (makeProb < 1 && after != null) { pMake = makeProb; nextArrMs = after; }
+            }
             if (!first) {
               return {
                 arrMs: new Date(next.expectedEndTime).getTime(),
@@ -4948,6 +5003,7 @@ export default function TripPlanner() {
               arrMs: new Date(next.expectedEndTime).getTime(),
               depMs: new Date(first.expectedStartTime).getTime(),
               label: simpleLegName(first),
+              pMake, nextArrMs,
             };
           } catch {
             return null;
@@ -4956,6 +5012,10 @@ export default function TripPlanner() {
           const [walk, transit] = await Promise.all([walkP, transitP]);
           // Tidligst fremme vinner; ved likt (hele minutter) bussen.
           if (walk && (!transit || Math.floor(walk.arrMs / 60000) < Math.floor(transit.arrMs / 60000))) return walk;
+          // Gange er også reserven for reservens eget bytte, når den er raskere.
+          if (transit?.pMake != null && walk && transit.nextArrMs != null && walk.arrMs < transit.nextArrMs) {
+            return { ...transit, nextArrMs: walk.arrMs };
+          }
           return transit;
       };
       const one = (j: number): Promise<PlanBInfo | null> => {
@@ -4968,16 +5028,19 @@ export default function TripPlanner() {
         return pr;
       };
       const infos = await Promise.all(transferTargetLegs(p).map(one));
+      // Verste reserve: den med senest «vanlig» ankomst — med usikkert eget
+      // bytte telles det alternativet du da ender på.
+      const effArr = (i: PlanBInfo) => (i.pMake != null && i.pMake < 0.8 && i.nextArrMs != null ? i.nextArrMs : i.arrMs);
       // Verste fall over byttene: den seneste reserven. Feilet én, vet vi ikke.
       const worst = infos.some((i) => i == null)
         ? null
-        : infos.reduce<PlanBInfo | null>((w, i) => (!w || i!.arrMs > w.arrMs ? i : w), null);
+        : infos.reduce<PlanBInfo | null>((w, i) => (!w || effArr(i!) > effArr(w) ? i : w), null);
       planBInFlight.current.delete(k);
       // Lagres selv om effekten har kjørt på nytt i mellomtiden: svaret er
       // det samme, og ellers ville forslaget stått og ventet for alltid.
       setPlanB((prev) => new Map(prev).set(k, worst));
     });
-  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway]);
+  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway, resolvedStatsWindow, duckReady, duckQuery]);
 
   // Ett-trykks-søk fra «Siste reiser»: sett stopp, tid = nå, avgang — og søk
   // på neste tick (samme triks som URL-gjenopprettingen over: setState er
@@ -5026,7 +5089,7 @@ export default function TripPlanner() {
             </h2>
             <p className="text-muted-foreground mt-2 max-w-prose text-[15px]">
               {simple
-                ? "Vi har sett hvordan hver avgang faktisk gikk de siste 30 dagene. Si når du må være fram, så sier vi når du bør gå."
+                ? "Vi har sett hvordan hver avgang faktisk gikk de siste 30 dagene. Si når du må være fremme, så sier vi når du bør gå."
                 : "Planlegg reisen din og se historiske forsinkelsesdata for hvert stopp."}
             </p>
           </div>
@@ -5586,7 +5649,15 @@ export default function TripPlanner() {
                         {pb.walk
                           ? <>Regn med at du mister byttet og går fra {pb.from ?? "byttestedet"} ({Math.round((pb.arrMs - pb.depMs) / 60000)} min)</>
                           : <>Regn med at du tar {pb.label} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
-                        {arrivalDeadline != null ? (pbInTime ? ", i god tid." : ", som er for sent – det er regnet med over.") : "."}
+                        {arrivalDeadline != null
+                          ? (pbInTime
+                            // «i god tid» bare med reell margin: 08:12 mot frist 08:15 er ikke det (brukertest 1.12).
+                            ? (arrivalDeadline - pb.arrMs >= 10 * 60000 ? ", i god tid." : `, ${Math.max(0, Math.round((arrivalDeadline - pb.arrMs) / 60000))} min før fristen.`)
+                            : ", som er for sent – det er regnet med over.")
+                          : "."}
+                        {!pb.walk && pb.pMake != null && pb.pMake < 0.8 && pb.nextArrMs != null && (
+                          <> Det byttet rekker du {pb.pMake < 0.1 ? "sjelden" : `ca. ${Math.round(pb.pMake * 10)} av 10 dager`}; ellers er du fremme ca. {t(pb.nextArrMs)} – det er regnet med.</>
+                        )}
                         {risky && pm != null && pm >= 0.05 && <> Med flaks rekker du byttet før (ca. {Math.max(1, Math.round(pm * 10))} av 10 dager) og er fremme {t(new Date(p.expectedEndTime).getTime())}.</>}
                       </p>
                     ) : ans.viaPlanB && pb && (
