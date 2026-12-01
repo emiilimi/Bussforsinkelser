@@ -93,7 +93,7 @@ async function geocode(text) {
   const addr = text.startsWith("@");
   const q = addr ? text.slice(1) : text;
   const u = `https://api.entur.io/geocoder/v1/autocomplete?text=${encodeURIComponent(q)}&size=5&lang=no`;
-  const r = await fetch(u, { headers: { "ET-Client-Name": CLIENT } });
+  const r = await fetch(u, { headers: { "ET-Client-Name": CLIENT }, signal: AbortSignal.timeout(20_000) });
   const feats = (await r.json()).features ?? [];
   const f = addr ? feats.find((x) => x.properties.layer === "address") ?? feats[0]
                  : feats.find((x) => x.properties.layer === "venue") ?? feats[0];
@@ -149,8 +149,10 @@ async function launch() {
       m.error ? rej(new Error(m.error.message)) : res(m.result);
     } else if (m.method) events.push(m);
   };
+  // Tidsgrense: et CDP-kall som aldri svarer stoppet hele sveipet (1.12).
   const send = (method, params = {}) => new Promise((res, rej) => {
     const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params }));
+    setTimeout(() => { if (pending.has(i)) { pending.delete(i); rej(new Error(`CDP ${method} svarte ikke på 60 s`)); } }, 60_000);
   });
   const evaluate = async (expr) => {
     const r = await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
@@ -178,7 +180,10 @@ async function waitStable(cdp, certainty, started) {
     if (d && d.certainty === certainty && firstAt == null) firstAt = Date.now() - started;
     // Uten debug-svar: ferdig når teksten har stått stille lenge (f.eks. «ingen reiser»)
     const key = d && d.certainty === certainty ? JSON.stringify(d) + t.length : (d ? null : t);
-    if (key && key === last) { if (++same >= (d ? 3 : 6)) return { d, t, firstAt, total: Date.now() - started }; }
+    // Uten svar: bare en sluttmelding avslutter raskt. Ellers 30 s uten
+    // endring — 12 s ga falske «ingen svar» mens reserven ble hentet (1.12).
+    const final = !d && /Ingen reiseforslag|samme sted|Kunne ikke|For mye pågang/.test(t);
+    if (key && key === last) { if (++same >= (d ? 3 : final ? 3 : 15)) return { d, t, firstAt, total: Date.now() - started }; }
     else { same = 0; last = key; }
   }
   const s = await cdp.evaluate(`JSON.stringify({ d: window.__reiseDebug ?? null, t: document.querySelector('main')?.innerText ?? '' })`);

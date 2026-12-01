@@ -5,6 +5,32 @@
 
 **Sist oppdatert**: 2026-12-01
 
+## Endringslogg — 2026-12-01 (2): brukertest mot produksjon, reservens eget bytte
+
+Første brukertest mot sentur.no (runde 10 i `docs/brukertester.md`, funn
+52–64). Rettet på `feat/reise-modell` (preview), ikke i produksjon ennå:
+
+- **Reserven (plan B) ble regnet som sikker.** Har den selv et bytte, tas
+  sannsynligheten for det med (`planMakeProb`, bare overgangsfilene, maks
+  5 s), og ankomsten med alternativet etter (eller gange) når det ryker
+  (`mixtureGrid` i `trip-model.ts`). Lyderhornsveien → Øvsttun fremme 08:15
+  gikk fra 87 % til 39 % for 06:56-forslaget — plan-treet på kortet hadde
+  vist det riktige hele tiden.
+- **Plan B-oppslaget gir opp etter 15 s** (sikkerhetsnett: ingen kall hadde
+  tidsgrense, så ett hengende Entur-kall holdt svaret på «Sjekker …» for
+  alltid). NB: sveipets «ingen svar» på preview var IKKE heng — skriptet ga
+  opp etter 12 s uten endring på siden (rettet til 30 s). Reservens eget bytte
+  koster opptil 5 s ekstra på kald profil.
+- Avganger leser P50/P80 fra overgangsfilene (DuckDB ble aldri ferdig på
+  Jernbanetorget), σ for stoppesteder med flere plattformer, linjenavn uten
+  dobbel kode, ren gange vist én gang, nytt søk med 12 t vindu ved tomt svar.
+- `pipeline/usertest/sweep.mjs`: 36 reisesøk mot en URL med automatiske
+  sjekker. Kjør mot preview før push til `reise`.
+
+**Ikke løst:** Linjeanalyse for store linjer bruker >100 s i produksjon
+fordi `lines/` mangler på R2 — nattjobben i hovedmappa har ikke linje-steget.
+Samme fletting gir `line_modes.py` (båtlinja RUT 3811 ut av busstallene) og G.
+
 ## Endringslogg — 2026-12-01: løfteloggen, ny valgregel (8/10), legg uten data anslås etter linjetype
 
 **Løfteloggen** (`pipeline/promises/`, se CLAUDE.md): hver dag 07:30 søker den
