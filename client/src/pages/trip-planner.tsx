@@ -5029,7 +5029,13 @@ export default function TripPlanner() {
         const ck = `${leg.fromPlace.quay?.id}|${leg.serviceJourney?.id ?? leg.line?.id}|${leg.expectedStartTime}`;
         const hit = planBLegCache.current.get(ck);
         if (hit) return hit;
-        const pr = fetchOne(j);
+        // Høyst 15 s: et Entur-kall som henger holdt før svaret på «Sjekker …»
+        // for alltid (sveipet 1.12: Sola, Værnes, buss for tog). Uten reserve
+        // regnes byttet som før (worst = null → verste fall).
+        const pr = Promise.race([
+          fetchOne(j),
+          new Promise<PlanBInfo | null>((res) => setTimeout(() => res(null), 15_000)),
+        ]);
         planBLegCache.current.set(ck, pr);
         return pr;
       };

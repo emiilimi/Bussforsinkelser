@@ -63,6 +63,19 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
 | 49 | Dragvoll → Pirbadet: «Stramt bytte – ryker ca. 3 av 10 dager» + «Mister du byttet: fremme ca. 16:38» (= planlagt ankomst). Samme som 46. | Kort | lav prioritet (46) |
 | 50 | Trondheim S → Trondheim lufthavn fremme 18:30: «Raskere etter rutetiden: kl. 17:02 (buss FB73) er fremme 17:50» — den går 19 min FØR den anbefalte og er ikke raskere. I et «Fremme kl.»-søk der valget holder fristen er den linja bare støy. | Enkel visning | ✅ vises ikke når valget holder fristen (≥ fire av fem); ellers «Fremme tidligere etter rutetiden» |
 | 51 | Samme søk: flybussen FB73 mangler data. Anbefalt blir buss 79 + FB73 fra Gildheim («nesten alltid», FB73 regnet etter rutetiden), mens direkte FB73 fra Trondheim S 17:32 «ikke kan» anbefales. Et forslag med NOEN data slår ett uten, selv når det ukjente legget er det lengste. | Enkel visning | 🟡 I |
+| 52 | Avganger, Jernbanetorget: P50/P80-kolonnen viste «—» på alle 51 avganger, også etter 90 s. DuckDB-spørringen (40 linje×plattform-par over 14 ukefiler) ble aldri ferdig, og lista startet den på nytt hvert minutt. | Avganger | ✅ `707fac1` — leser overgangsfilene (50 av 51 fylt på ~15 s), DuckDB bare som reserve |
+| 53 | Linjenavn med koden to ganger: «295 — RUT 295: Guibekken - Vollen», «Linje 37 — RUT 37: …». | Oversikt, Uka, Topplister, Linjeanalyse, stopplista | ✅ `707fac1` (`displayLineName`) |
+| 54 | Stoppanalyse: «Standardavvik (σ) —» for alle stoppesteder med flere plattformer (Jernbanetorget). | Avganger/Stoppanalyse | ✅ `707fac1` — samlet varians over plattformene (±5,1 min) |
+| 55 | `/api/data-quality` ga 404 på hver side med datakvalitet-banneret (reise-bygget har ingen server). | Alle analysesider | ✅ `707fac1` |
+| 56 | «framme» i full visning og Passasjerer, «fremme» i enkel visning. «Si når du må være fram». | Tekst | ✅ `707fac1`, `9f90bb7` |
+| 57 | **Lyderhornsveien → Øvsttun fremme 08:15: anbefalt 06:56 «fremme før 08:15 fire av fem dager» (87 %).** Byttet 40 → 610 holder 1 av 10 dager; reserven (610 07:38 → 70 08:00, 3 min bytte) holder selv bare 4 av 10. Modellen regnet reserven som sikker. Med reservens eget bytte: 39 %. Plan-treet på kortet viste det riktige hele tiden. | Enkel visning (anbefalingen) | ✅ `9f90bb7`, `5984bf2` — reservens bytte regnes inn (bare overgangsfilene, maks 5 s); teksten sier «Det byttet rekker du ca. N av 10 dager; ellers fremme …» |
+| 58 | Samme søk etter rettingen: ny anbefaling 06:53 «44 → 407 → 1 → 70», byttene holder ~0 %, svaret hviler helt på reserven «buss 20 kl. 07:11» — uten å si hvor du går på. | Enkel visning | ✅ stoppet står i teksten (`5984bf2`). Selve valget: 🟡 H |
+| 59 | «Regn med at du tar buss 610 … fremme ca. 08:12, i god tid» — 3 min før fristen 08:15. | Enkel visning | ✅ `9f90bb7` — «i god tid» bare med ≥ 10 min, ellers «3 min før fristen» |
+| 60 | Bergen busstasjon → Bergen stasjon: ren gange vist to ganger (fra hovedsøket og tryggere-søket, sekunder skilte). | Kortlista | ✅ `9f90bb7` |
+| 61 | Åsane → Lagunen fremme 05:15: «Ingen reiseforslag funnet». Enturs automatiske søkevindu er for kort når det ikke går noe rundt tiden; siste nattbuss er fremme 01:31. | Søk | ✅ `9f90bb7` — ett nytt søk med 12 timers vindu ved tomt svar |
+| 62 | Linjeanalyse for Ruter-linjer (37) viste «Regner …» i over 100 s i produksjon: linjefilene (`lines/`) finnes ikke på R2, fordi nattjobben kjører fra hovedmappa uten linje-steget. | Linjeanalyse | 🟡 krever at pipelinen flettes inn i hovedmappa (se overlevering) |
+| 63 | Oversikt «Mest presise busslinjer» og Uka «Mest forverret: linje 3811» tar med båtlinja RUT 3811. | Oversikt, Uka | 🟡 rettes av `line_modes.py` når pipelinen er flettet inn (som 62) |
+| 64 | Svalbard lufthavn → Oslo S: ingen forslag — Entur har ingen reiser derfra heller. 404-siden mangler menyen. Søket «Bryggen» gir to like «Bryggen, Bergen». | Søk / 404 | lav prioritet |
 | 12 | Full visning: forklaringsboksen nederst snakker om «Parquet (ZSTD)», «DuckDB-WASM», «89. persentil» — teknisk for vanlige brukere. | Full visning | 🟡 C — greit for fornerder.sentur.no? |
 
 ## Trenger Emilies beslutning
@@ -241,3 +254,16 @@ Trondheim lufthavn fremme 18:30 (50 rettet, 51), Bodø sentrum → Bodø
 lufthavn (ok), Moa trafikkterminal → «Ålesund» (byen) (ok), Tromsø lufthavn
 → Kvaløysletta 00:20 natt til lørdag (ok, belegg-merker), Bergen lufthavn →
 Trondheim lufthavn fly 19:00 (ok: WF684/SK4196, innsjekkingsnotis).
+
+### Runde 10 — 2026-12-01 (produksjon etter push av `feat/reise-modell`)
+Første runde mot sentur.no, ikke preview. 36 søk automatisk
+(`pipeline/usertest/sweep.mjs`, 375 px, enkel visning, «Vanlig dag» og
+«Viktig avtale», alle regioner og transportmidler + kanttilfeller) og
+manuell gjennomgang i Chrome av Avganger, Oversikt, Uka, Topplister,
+Linjeanalyse, Kart, Passasjerer og et utvidet kort med plan-tre.
+Automatiske sjekker: ingen JS-feil, ingen NaN/undefined, ingen
+horisontal rulling, ingen «dra senere enn avgang». Funn 52–64. Det
+viktigste var 57: en anbefaling med et løfte (fire av fem dager) som
+plan-treet på samme kort motsa. Sveipet finnes nå som skript og kan kjøres
+mot preview før hver push:
+`SWEEP_BASE=<url> node pipeline/usertest/sweep.mjs [--only id,id]`.
