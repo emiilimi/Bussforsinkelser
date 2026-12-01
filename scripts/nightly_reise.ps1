@@ -296,13 +296,30 @@ if (-not $DryRun) {
 # 11 timer stille. SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
 # hindrer AUTOMATISK hvilemodus til vi slipper i finally - ikke lukket lokk
 # eller av-knapp. Feiler kallet, kjorer jobben videre som for.
+#
+# 2026-11-27: PC-en har MODERNE VENTEMODUS (S0ix). Der gar maskinen i
+# ventemodus nar SKJERMEN slar seg av pa tomgang (System-logg 506, "arsak:
+# Idle Timeout", 18:21) - ES_SYSTEM_REQUIRED alene hindrer ikke det. Prosessene
+# ble strupet, overgangssteget drept etter 90 min, og natten feilet. Pa strom
+# ber vi derfor ogsa om ES_DISPLAY_REQUIRED (skjermen star pa til jobben er
+# ferdig). Pa batteri gjor vi det ikke: da er det bedre at maskinen sover enn
+# at batteriet tommes (21:15 samme kveld: dvale pga. lavt batteri).
 $script:KeepAwake = $false
 if (-not $DryRun) {
     try {
         Add-Type -Namespace SenTur -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);' -ErrorAction Stop
-        # 2147483649 = ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x1)
-        $script:KeepAwake = ([SenTur.Power]::SetThreadExecutionState([uint32]2147483649) -ne 0)
-        Write-Host ("  Holder maskinen vaken under kjoringen: {0}" -f $script:KeepAwake)
+        $onAc = $true
+        try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+            $onAc = ([System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -ne 'Offline')
+        } catch { }
+        # ES_CONTINUOUS (0x80000000) | ES_SYSTEM_REQUIRED (0x1) [| ES_DISPLAY_REQUIRED (0x2)]
+        $flags = if ($onAc) { [uint32]2147483651 } else { [uint32]2147483649 }
+        $script:KeepAwake = ([SenTur.Power]::SetThreadExecutionState($flags) -ne 0)
+        Write-Host ("  Holder maskinen vaken under kjoringen: {0} (strom: {1}, skjerm pa: {2})" -f $script:KeepAwake, $onAc, $onAc)
+        if (-not $onAc) {
+            Write-Host "  PC-en gar pa batteri - moderne ventemodus kan strupe/stoppe stegene. Koble til strom." -ForegroundColor Yellow
+        }
     }
     catch {
         Write-Host ("  Klarte ikke a holde maskinen vaken ({0}) - kjorer videre." -f $_.Exception.Message) -ForegroundColor Yellow

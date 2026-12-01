@@ -57,3 +57,7 @@ data/analysis/
 
 # Løfteloggen (pipeline/promises): loggede løfter og etterkontroll
 data/promises/
+
+
+# Enturs ferdige SIRI ET-filer (data.entur.no, CSV.gz per dag/måned)
+data/entur-siri-et/

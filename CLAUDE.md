@@ -167,7 +167,11 @@ Et steg som feiler stopper ikke de andre; natten meldes som feilet til slutt.
 **Lukket lokk** gir «moderne ventemodus»: prosessene går videre, men strupet
 ~50× (31.10: én omgang overgangsfiler ~2 t mot 1,5 min), og fristene er
 veggklokke. Med lokk åpent + strøm: transfer ~8, summary ~5, stops ~7, names
-~6 min. Vaken-kravet i skriptet hindrer ikke lokk-hvile.
+~6 min. Vaken-kravet i skriptet hindrer ikke lokk-hvile. På strøm ber
+skriptet også om `ES_DISPLAY_REQUIRED` (2026-11-28): på denne S0ix-maskinen
+holder ikke `ES_SYSTEM_REQUIRED` alene den våken når skjermen slukkes. På
+batteri gjøres det ikke (loggen sier fra), og da kan den fortsatt sove —
+28.11 sov den 12 timer midt i opplastingen, og retry-en tok resten.
 Loggen skrives først når et steg er FERDIG — en logg som slutter brått kan
 bety «kjører» (se om python bruker CPU / `reise.db-wal` endres) eller «drept»
 (System-loggen: 1074 omstart, 41/6008 strømbrudd, 42 hvilemodus).
@@ -472,6 +476,9 @@ kollektivtrafikk, Svipper og Vy — **ikke Skyss eller Ruter**.
   SISTE ledd** (`stableSjId()` i `lib/trip-shared.ts`) — det bytter kun ved ekte
   ruteendring. Å matche på hele id-en gir ~1 dag og feiler stille. Se STATUS.md
   2026-07-23 for hvordan dette gjorde all overgangsstatistikk pool-basert.
+- **Ekko-avganger**: av og til kommer en hel ekstra kopi av Skyss-dagen med
+  avgangs-id UTEN kodeverk (`20952949_202833`), mest med forsinkelse 0,0.
+  `compute_delays()` kaster id-er uten «:» (2026-11-28, se STATUS.md).
 - `vehicleMode = NULL` → buss (`fillna("bus")`). Dette er GENERELL kode, ikke
   Skyss-spesifikt. Se «Multimodal» over for faktisk mode-fordeling — påstanden
   om at «kun ferge er eksplisitt tagget» stemte ikke: også `rail` og `tram`
