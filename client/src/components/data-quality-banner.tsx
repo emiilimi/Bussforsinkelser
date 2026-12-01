@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronUp, Clock, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { IS_REISE } from "@/lib/app-mode";
 
 interface DataQualityWarning {
   id: number;
@@ -45,6 +46,8 @@ export function DataQualityBanner({ date, operator = "SKY", lineRef, stopRef, cl
       return res.json();
     },
     staleTime: 5 * 60 * 1000,
+    // Reise-bygget har ingen server: kallet ga 404 på hver side som viser banneret.
+    enabled: !IS_REISE,
   });
 
   if (warnings.length === 0) return null;

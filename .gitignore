@@ -64,3 +64,6 @@ data/entur-siri-et/
 
 # Enturs linjeregister (pipeline/line_modes.py), bufres 7 dager
 data/entur_lines.json
+
+# Brukertest-sveip (pipeline/usertest/sweep.mjs)
+data/usertest/

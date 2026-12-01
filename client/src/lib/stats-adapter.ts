@@ -970,12 +970,23 @@ async function stopStatsFromArtifact(
   if (win == null || Math.abs(win - days) > 0) return null; // kun eksakte vinduer
 
   // --- dagstrend: slå sammen quays per dato ---
+  // ss/sn/sq: samlet varians over quays — (n-1)s² + n·m² per quay, så
+  // var = (Σ(n-1)s² + Σn·m² − N·M²)/(N−1). Eksakt for STDDEV_SAMP over de
+  // samme radene (opp til avrundingen til 2 desimaler i artefakten).
   const byDate = new Map<number, { sum: number; n: number; mx: number | null; mn: number | null;
-                                   p2s: number; p2n: number; deps: number }>();
+                                   p2s: number; p2n: number; deps: number;
+                                   ss: number; sm: number; sn: number; sok: boolean }>();
   for (const e of Array.from(stops.values())) {
-    for (const [off, avg, mx, mn, pct2, , , deps] of e.d) {
-      const cur = byDate.get(off) ?? { sum: 0, n: 0, mx: null, mn: null, p2s: 0, p2n: 0, deps: 0 };
+    for (const [off, avg, mx, mn, pct2, , sd, deps] of e.d) {
+      const cur = byDate.get(off) ?? { sum: 0, n: 0, mx: null, mn: null, p2s: 0, p2n: 0, deps: 0,
+                                       ss: 0, sm: 0, sn: 0, sok: true };
       if (avg != null && deps) { cur.sum += avg * deps; cur.n += deps; }
+      if (avg != null && deps) {
+        if (sd == null && deps > 1) cur.sok = false;
+        cur.ss += (deps - 1) * (sd ?? 0) ** 2 + deps * avg * avg;
+        cur.sm += avg * deps;
+        cur.sn += deps;
+      }
       if (mx != null) cur.mx = cur.mx == null ? mx : Math.max(cur.mx, mx);
       if (mn != null) cur.mn = cur.mn == null ? mn : Math.min(cur.mn, mn);
       if (pct2 != null && deps) { cur.p2s += pct2 * deps; cur.p2n += deps; }
@@ -993,7 +1004,9 @@ async function stopStatsFromArtifact(
       maxDelayMin: v.mx,
       minDelayMin: v.mn,
       pctDelayed2plus: v.p2n ? Math.round((v.p2s / v.p2n) * 10) / 10 : null,
-      stddevDelayMin: null,   // ikke meningsfullt å slå sammen på tvers av quays
+      stddevDelayMin: v.sok && v.sn > 1
+        ? Math.round(Math.sqrt(Math.max(0, (v.ss - (v.sm * v.sm) / v.sn) / (v.sn - 1))) * 100) / 100
+        : null,
       numDepartures: v.deps,
     }));
   if (daily.length === 0) return null;

@@ -277,7 +277,7 @@ function DataBasis({ summary, op }: { summary: PaxSummary; op: PaxOperatorSummar
             Koblet til forsinkelser
             <InfoTip>
               Andelen av påstigningene som var på avganger vi også har sanntidsdata for. Bare disse er med i
-              forsinkelse, timer tapt og «framme i rute». Påstigningstallet ved siden av gjelder alle.
+              forsinkelse, timer tapt og «fremme i rute». Påstigningstallet ved siden av gjelder alle.
             </InfoTip>
           </dt>
           <dd className="font-medium font-mono tabular-nums">
@@ -362,7 +362,7 @@ function KpiRow({ op }: { op: PaxSummary["operators"][number] }) {
           tip={`Passasjertimer tapt: summen av forsinkelse for alle som gikk av: avstigende × snitt forsinkelse ved stoppet (tidlige ankomster teller som 0). Et årsverk regnes som ${HOURS_PER_WORK_YEAR} timer.`}
         />
         <Kpi
-          title="Framme i rute"
+          title="Fremme i rute"
           icon={CheckCircle}
           accent="border-l-emerald-500"
           value={k.paxOnTime != null ? `${k.paxOnTime.toFixed(0)} %` : "—"}
@@ -734,7 +734,7 @@ function LineExplorer({ lines, lineRef, onLineChange }: { lines: PaxLineSummary[
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                 <MiniStat label="Påstigninger i måneden" value={fmtInt(kpi.boardings)} />
                 <MiniStat label="Merket forsinkelse" value={fmtMin(kpi.paxDelay)} hint={`per avgang: ${fmtMin(kpi.stopDelay)}`} />
-                <MiniStat label="Framme i rute" value={kpi.paxOnTime != null ? `${kpi.paxOnTime.toFixed(0)} %` : "—"} hint="av dem som gikk av" />
+                <MiniStat label="Fremme i rute" value={kpi.paxOnTime != null ? `${kpi.paxOnTime.toFixed(0)} %` : "—"} hint="av dem som gikk av" />
                 <MiniStat label="Passasjertimer tapt" value={fmtInt(kpi.paxHoursLost)} hint={`${fmtInt(kpi.crowdedDeps)} avganger med 50+ om bord`} />
               </div>
             )}

@@ -756,7 +756,7 @@ function ShareTripButton({ pattern, p80ArrivalMs, pMakeAll }: {
     `${first?.fromPlace.name ?? ""} → ${last?.toPlace.name ?? ""}: ` +
     `${formatTime(pattern.expectedStartTime)}–${formatTime(pattern.expectedEndTime)}` +
     (lines ? ` med ${lines}` : "") + "." +
-    (p80ArrivalMs != null ? ` Framme innen ${formatTime(new Date(p80ArrivalMs).toISOString())} 4 av 5 dager.` : "") +
+    (p80ArrivalMs != null ? ` Fremme innen ${formatTime(new Date(p80ArrivalMs).toISOString())} 4 av 5 dager.` : "") +
     (pMakeAll != null ? ` Rekker overgangen ${Math.round(pMakeAll * 100)} % av dagene.` : "");
 
   return (
@@ -3389,8 +3389,8 @@ function TripCard({
           <div className="flex items-center gap-2 flex-wrap justify-end">
             {safest && reportArrivalMs != null && (
               <TapTip content={safestMode === "latest"
-                  ? `Senest avreise som er framme før fristen 4 av 5 dager (P80 ${formatTime(new Date(reportArrivalMs).toISOString())}). Overgangsrisiko er regnet med.`
-                  : `Tidligst framme 4 av 5 dager av forslagene på lista: innen ${formatTime(new Date(reportArrivalMs).toISOString())}. Overgangsrisiko er regnet med.`}>
+                  ? `Senest avreise som er fremme før fristen 4 av 5 dager (P80 ${formatTime(new Date(reportArrivalMs).toISOString())}). Overgangsrisiko er regnet med.`
+                  : `Tidligst fremme 4 av 5 dager av forslagene på lista: innen ${formatTime(new Date(reportArrivalMs).toISOString())}. Overgangsrisiko er regnet med.`}>
               <button type="button" className="cursor-help">
               <Badge
                 className="text-[10px] rounded-[3px] bg-foreground hover:bg-foreground text-background uppercase tracking-[0.08em]"
@@ -5705,7 +5705,7 @@ export default function TripPlanner() {
                 <button
                   aria-pressed={sortMode === "safe"}
                   onClick={() => setSortMode("safe")}
-                  title="Sorter etter når du er framme 4 av 5 dager (P80), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst."
+                  title="Sorter etter når du er fremme 4 av 5 dager (P80), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst."
                   className={cn("px-2.5 py-1 rounded inline-flex items-center gap-1", sortMode === "safe" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                 >
                   Trygg ankomst
@@ -5738,7 +5738,7 @@ export default function TripPlanner() {
               )}>
                 {safeVerdict.kind === "latest" ? (
                   <span>
-                    <strong>Dra senest {formatTime(new Date(safeVerdict.depMs!).toISOString())}</strong> for å være framme innen{" "}
+                    <strong>Dra senest {formatTime(new Date(safeVerdict.depMs!).toISOString())}</strong> for å være fremme innen{" "}
                     {formatTime(new Date(arrivalDeadline).toISOString())} minst 4 av 5 dager (P80-ankomst {formatTime(new Date(safeVerdict.arrMs!).toISOString())}).
                     {safestKey && boardingSentence(p80Reports.get(safestKey), "normal") && (
                       <> {boardingSentence(p80Reports.get(safestKey), "normal")}</>
@@ -5746,7 +5746,7 @@ export default function TripPlanner() {
                   </span>
                 ) : (
                   <span>
-                    Ingen av forslagene på lista er framme innen {formatTime(new Date(arrivalDeadline).toISOString())} 4 av 5 dager.
+                    Ingen av forslagene på lista er fremme innen {formatTime(new Date(arrivalDeadline).toISOString())} 4 av 5 dager.
                     Prøv «Tidligere avganger».
                   </span>
                 )}
@@ -6004,7 +6004,7 @@ export default function TripPlanner() {
                   <span className="text-muted-foreground font-mono">P80</span> Punktlighet
                 </p>
                 <p>
-                  Tiden du er framme innen 4 av 5 dager. Har reisen overganger, tas
+                  Tiden du er fremme innen 4 av 5 dager. Har reisen overganger, tas
                   sannsynligheten for å <em>miste</em> dem med i regnestykket: rekker du alle
                   overganger f.eks. 90 % av dagene, leses tallet av på 89. persentil av «alt
                   går etter planen» — ikke 80. — fordi de resterende dagene allerede ligger

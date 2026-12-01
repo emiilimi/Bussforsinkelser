@@ -32,7 +32,7 @@ import { useRegion, REGION_LABEL } from "@/lib/RegionContext";
 import { DataQualityBanner } from "@/components/data-quality-banner";
 import { InfoTip } from "@/components/info-tip";
 import { useYAxisDrag } from "@/components/scrollable-chart";
-import { formatDateShortNO, formatDateNO } from "@/lib/date-utils";
+import { formatDateShortNO, formatDateNO, displayLineName } from "@/lib/date-utils";
 import { BusLoading } from "@/components/bus-loading";
 import {
   TimeWindowPicker,
@@ -862,7 +862,7 @@ export default function JourneyDetails() {
                   >
                     <span className="truncate">
                       {selectedLine
-                        ? (() => { const l = allLines.find(l => l.lineRef === selectedLine); return l ? `${lineNumber(l.lineRef)} — ${l.lineName ?? l.lineRef}` : selectedLine; })()
+                        ? (() => { const l = allLines.find(l => l.lineRef === selectedLine); return l ? `${lineNumber(l.lineRef)} — ${displayLineName(l.lineName) ?? l.lineRef}` : selectedLine; })()
                         : "Søk etter linje …"}
                     </span>
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />

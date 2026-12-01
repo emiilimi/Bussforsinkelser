@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CalendarDays, MapPin, MapPinOff, Trophy, Activity, Zap, AlertTriangle } from "lucide-react";
 import { formatStopName } from "@/lib/utils";
-import { formatDateNO, formatWeekdayShortNO, lineNumber } from "@/lib/date-utils";
+import { formatDateNO, formatWeekdayShortNO, lineNumber, displayLineName } from "@/lib/date-utils";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useRegion } from "@/lib/RegionContext";
@@ -455,7 +455,7 @@ export default function WorstLists() {
                           title="Se linjeanalyse"
                         >
                           <span className="font-semibold">{lineNumber(line.lineRef)}</span>
-                          {line.lineName && <span className="text-muted-foreground"> · {line.lineName}</span>}
+                          {line.lineName && <span className="text-muted-foreground"> · {displayLineName(line.lineName)}</span>}
                         </button>
                       </TableCell>
                       <TableCell className="text-right text-emerald-600 font-mono">
@@ -509,7 +509,7 @@ export default function WorstLists() {
                           title="Se linjeanalyse"
                         >
                           <span className="font-semibold">{lineNumber(line.lineRef)}</span>
-                          {line.lineName && <span className="text-muted-foreground"> · {line.lineName}</span>}
+                          {line.lineName && <span className="text-muted-foreground"> · {displayLineName(line.lineName)}</span>}
                         </button>
                       </TableCell>
                       <TableCell className="text-right text-destructive font-mono">

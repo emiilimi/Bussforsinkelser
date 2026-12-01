@@ -108,6 +108,18 @@ export function isRailOperator(lineRef: string): boolean {
   return RAIL_OPERATORS.has(lineRef.split(":")[0]);
 }
 
+/**
+ * Linjenavn til visning ved siden av linjenummeret. Navnefila har for de fleste
+ * operatørene formen «RUT 295: Guibekken - Vollen» (3 443 av 3 681 navn, 1.12.2026),
+ * så «295 — RUT 295: Guibekken - Vollen» gjentok nummeret. Prefikset tas bort;
+ * navn uten prefiks (Skyss fra NeTEx) er uendret.
+ */
+export function displayLineName(name: string | null | undefined): string | null {
+  const c = cleanLineName(name);
+  if (!c) return null;
+  return c.replace(/^[A-ZÆØÅ]{2,4}\s*[^:]*:\s*/, "").trim() || c;
+}
+
 /** Fjern UUID-er fra linjenavn: «FLI 0a73c829-…: Bergen - Oslo» → «FLI: Bergen - Oslo». Andre navn returneres uendret. */
 export function cleanLineName(name: string | null | undefined): string | null {
   if (!name) return name ?? null;

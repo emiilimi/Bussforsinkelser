@@ -18,7 +18,7 @@ import { ShareButton } from "@/components/share-button";
 import { BusLoading } from "@/components/bus-loading";
 import { PARQUET_BASE } from "@/hooks/use-parquet-query";
 import { useRegion, REGION_LABEL } from "@/lib/RegionContext";
-import { formatWeekdayDateNO, lineNumber, cleanLineName, isRailOperator } from "@/lib/date-utils";
+import { formatWeekdayDateNO, lineNumber, displayLineName, isRailOperator } from "@/lib/date-utils";
 import { cn } from "@/lib/utils";
 
 type DailyRow = {
@@ -140,7 +140,7 @@ export default function WeekReport() {
   const names = namesQ.data ?? {};
   const lineLabel = (ref: string) => {
     // «INN 111: Dokka - Lillehammer» → «Dokka - Lillehammer» (koden vises for seg)
-    const nm = cleanLineName(names[ref])?.replace(/^[A-ZÆØÅ]{2,4}\s*[^:]*:\s*/, "") || null;
+    const nm = displayLineName(names[ref]);
     // Listene er bare buss — en toglinje her er buss for tog
     return { code: lineNumber(ref), name: isRailOperator(ref) ? `Buss for tog: ${nm ?? ""}`.trim() : nm };
   };

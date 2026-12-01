@@ -15,7 +15,7 @@ import { ResponsiveContainer, ComposedChart, Area, XAxis, YAxis, CartesianGrid, 
 import { cn, formatStopName, type RechartsTooltipProps } from "@/lib/utils";
 import { DataQualityBanner } from "@/components/data-quality-banner";
 import { useYAxisDrag } from "@/components/scrollable-chart";
-import { formatDateShortNO, formatWeekdayDateNO } from "@/lib/date-utils";
+import { displayLineName, formatDateShortNO, formatWeekdayDateNO } from "@/lib/date-utils";
 import { BusLoading } from "@/components/bus-loading";
 import {
   TimeWindowPicker,
@@ -274,7 +274,7 @@ export function StopAnalysisSection({ stopRef, stopName, operators, lat, lng }: 
     queryKey: [`/api/lines/all${opStr ? `?${opStr}` : ""}`],
   });
 
-  const lineNameMap = Object.fromEntries(allLines.map(l => [l.lineRef, l.lineName]));
+  const lineNameMap = Object.fromEntries(allLines.map(l => [l.lineRef, displayLineName(l.lineName)]));
   // UUID-linje-id-er (Flixbus) vises som operatørkoden, se lineNumber() i date-utils.ts
   function lineNumber(ref: string) { const last = ref.split(":").pop() ?? ref; return /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(last) ? ref.split(":")[0] : last; }
 

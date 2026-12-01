@@ -21,6 +21,7 @@ import { cn, formatStopName } from "@/lib/utils";
 import { REGION_OPERATOR, type Region } from "@/lib/RegionContext";
 import { disambiguatedName } from "@/lib/disambiguate-stops";
 import { useParquetQuery, type QueryOptions } from "@/hooks/use-parquet-query";
+import { fetchTransferIndex, localDelayDistribution } from "@/lib/transfer-data";
 import { warmupDuckDB } from "@/hooks/use-duckdb";
 import { useUrlParam } from "@/hooks/use-url-state";
 import { InfoTip } from "@/components/info-tip";
@@ -737,6 +738,20 @@ export default function Departures() {
     queryKey: ["duck-departure-delays", ...duckPairs.map(p => `${p.stopRef}|${p.lineRef}`)],
     queryFn: async () => {
       if (duckPairs.length === 0) return new Map();
+      // Overgangsfilene har de samme persentilene per (plattform, linje), ferdig
+      // beregnet. DuckDB brukte >90 s på Jernbanetorget (40 linje×plattform-par
+      // over 14 ukefiler) og ble aldri ferdig før lista oppdaterte seg og
+      // startet spørringen på nytt (brukertest 2026-12-01). Vinduet er hele
+      // filenes periode — samme som DuckDB-spørringen uten datofilter så langt
+      // filene rekker.
+      const idx = await fetchTransferIndex().catch(() => null);
+      if (idx) {
+        const local = await localDelayDistribution(
+          duckPairs, { dayTypes: null, dateFrom: idx.from, dateTo: null },
+        ).catch(() => null);
+        if (local) return local as unknown as Map<string, DuckDelayRow>;
+      }
+      if (!duckReady) throw new Error("overgangsfilene dekker ikke, og DuckDB er ikke klar");
       const conditions = duckPairs
         .map(p => `(stop_ref = '${esc(p.stopRef)}' AND line_ref = '${esc(p.lineRef)}')`)
         .join(" OR ");
@@ -756,8 +771,11 @@ export default function Departures() {
       for (const r of rows) map.set(`${r.stop_ref}|${r.line_ref}`, r);
       return map;
     },
-    enabled: duckReady && duckPairs.length > 0,
+    enabled: duckPairs.length > 0,
     staleTime: Infinity,
+    // Ny liste hvert minutt gir nye par; behold forrige kart så kolonnen ikke
+    // blinker tom mens det nye regnes ut.
+    placeholderData: (prev) => prev,
   });
 
   // ---------------------------------------------------------------------------
@@ -953,7 +971,7 @@ export default function Departures() {
                     ? (!historicalLoading && (enturHistoricalOk
                         ? " • Rutetider fra Entur, faktisk avgang fra egne data"
                         : " • Egne målte data (Entur har ikke rutedata så langt tilbake)"))
-                    : (duckReady && delayMap && <span className="ml-2">• Forsinkelsesstatistikk fra DuckDB</span>)}
+                    : (delayMap && delayMap.size > 0 && <span className="ml-2">• Historikk: siste uker, samme plattform og linje</span>)}
                 </span>
                 <InfoTip learnMoreHref="/metode#persentiler">
                   {isHistorical ? (
