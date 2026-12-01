@@ -1,8 +1,8 @@
-# Løfteloggen, daglig (pipeline/promises/). Registreres som egen planlagt oppgave
-# («Bussforsinkelser løftelogg»), uavhengig av nattjobben.
+# Lofteloggen, daglig (pipeline/promises/). Registreres som egen planlagt oppgave
+# ("Bussforsinkelser loftelogg"), uavhengig av nattjobben.
 #
-#  1. log_promises.mjs: dagens 40 reiser mot preview-siten, lagrer løftene.
-#  2. check_promises.py: spiller av alle løfter for dager nattjobben har hentet,
+#  1. log_promises.mjs: dagens 40 reiser mot preview-siten, lagrer loftene.
+#  2. check_promises.py: spiller av alle lofter for dager nattjobben har hentet,
 #     og skriver kalibreringsrapporten.
 #
 # Data: data/promises/ i denne mappa (gitignored). Parquet leses fra hovedmappa,
@@ -20,7 +20,7 @@ $env:PROMISES_DIR = $out
 $env:PARQUET_DIR = Join-Path (Split-Path -Parent $root) "Bussforsinkelser\data\reise-parquet"
 $env:PYTHONIOENCODING = "utf-8"
 
-"=== $(Get-Date -Format s) løftelogg ===" | Out-File -Append -Encoding utf8 $log
+"=== $(Get-Date -Format s) loftelogg ===" | Out-File -Append -Encoding utf8 $log
 $nodeArgs = @("pipeline/promises/log_promises.mjs")
 if ($Limit -gt 0) { $nodeArgs += @("--limit", "$Limit") }
 & node @nodeArgs *>&1 | Out-File -Append -Encoding utf8 $log

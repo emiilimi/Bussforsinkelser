@@ -205,6 +205,32 @@ python pipeline/populate_stops.py --refresh      # BQ-kall, oppdater cache + DB
 python pipeline/populate_stop_places.py          # GTFS → plattform-metadata
 ```
 
+### ⚠️ FELLE 4 — PowerShell-skript må være ren ASCII
+Windows PowerShell 5.1 (`powershell.exe`, som Task Scheduler kjører) leser
+`.ps1`-filer UTEN BOM som ANSI (cp1252), ikke UTF-8. Æ/ø/å, «», — og → i et
+skript blir da til søppel — også i strenger som brukes som NAVN: oppgaven
+«Bussforsinkelser løftelogg» ble registrert som «Bussforsinkelser lÃ¸ftelogg»
+og var umulig å finne igjen med riktig navn (2026-11-30). Skriv `.ps1` i ren
+ASCII (o for ø, a for å, ae for æ, " for «»). Sjekk:
+`python -c "import sys;s=open(sys.argv[1],encoding='utf-8').read();print([c for c in s if ord(c)>127])" fil.ps1`
+→ skal gi `[]`. (Alternativt: lagre med UTF-8 BOM — men ASCII er det som
+alltid virker.)
+
+### Løfteloggen (fra 2026-12-01) — holder løftene?
+`scripts/promises_daily.ps1`, planlagt oppgave **«Bussforsinkelser loftelogg»**
+07:30 daglig (registrert med `scripts/register_promises_task.ps1`; kjør den som
+administrator for S4U, ellers kjører den bare når du er logget inn).
+1. `pipeline/promises/log_promises.mjs` åpner den ekte appen (preview-siten,
+   `PROMISES_BASE`) i hodeløs Chrome, søker 40 av 200 faste reiser
+   (`pipeline/promises/panel.json`, rullerer hver 5. dag) og lagrer svaret fra
+   `window.__reiseDebug` for «Vanlig dag» og «Viktig avtale».
+2. `pipeline/promises/check_promises.py` spiller av hvert løfte på dagen det
+   gjaldt (replay_trips sin avspilling, `Observed(only_dates=…)`) når
+   nattjobben har hentet dagen, og skriver kalibreringen.
+Data i `data/promises/` (gitignored): `promises-*.jsonl`, `checked.jsonl`,
+`report-*.txt`, `run-*.log`. Endrer du `__reiseDebug` i trip-planner.tsx, må
+loggen fortsatt finne `kind`, `leaveHHMM`, `promise`, `pickLegs`, `candidates[].legs`.
+
 ---
 
 ## Pipeline-skript detaljer

@@ -872,9 +872,9 @@ function writePref(key: string, v: string) {
 /**
  * «Knappe bytter» (valg under Flere filtre, husket i nettleseren): et ekstra
  * søk med 0 min finner bytter Entur ellers kaster, og kortene nevner den
- * raskere reisen du rekker «med flaks». Av som standard — 0 min-søket endret
- * aldri beste valg i avspillingen, og tallene er mest for de spesielt
- * interesserte (Emilie 30.11: «jeg vil gjerne se dem, folk flest kanskje ikke»).
+ * raskere reisen du rekker «med flaks». PÅ som standard (Emilie 30.11, bekreftet
+ * igjen i docs/forenkling.md V-c), selv om 0 min-søket aldri endret beste valg
+ * i avspillingen — det er for å VISE de knappe byttene, ikke for valget.
  * Prøvd først: 0 min i hovedsøket for alle — kort med «ryker 10 av 10 dager».
  */
 const TIGHT_TRANSFER_SLACK = 0;
