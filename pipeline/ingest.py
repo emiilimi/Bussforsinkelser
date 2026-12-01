@@ -24,6 +24,11 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
+
+try:
+    from . import line_modes  # type: ignore
+except ImportError:
+    import line_modes  # type: ignore
 from zoneinfo import ZoneInfo
 from google.cloud import bigquery
 
@@ -200,6 +205,14 @@ def compute_delays(df: pd.DataFrame) -> pd.DataFrame:
     is_air = df["dataSource"].astype(str).str.upper() == "AVI"
     df.loc[is_air, "vehicleMode"] = AIR_MODE
     df["vehicleMode"] = df["vehicleMode"].fillna("bus").str.lower().str.strip()
+    # Trikk, T-bane og båt som feeden ikke merker, får transportmiddel fra
+    # Enturs linjeregister (regelen og tallene: pipeline/line_modes.py).
+    fix = df["lineRef"].map(line_modes.overrides())
+    fix = fix.where(df["vehicleMode"] == "bus")
+    if fix.notna().any():
+        df.loc[fix.notna(), "vehicleMode"] = fix[fix.notna()]
+        log.info("  Transportmiddel fra Enturs linjeregister: %s",
+                 {k: int(v) for k, v in fix.value_counts().items()})
     # Drop modes outside the whitelist (taxi, air, etc.)
     before_mode = len(df)
     df = df[df["vehicleMode"].isin(INCLUDED_MODES)]

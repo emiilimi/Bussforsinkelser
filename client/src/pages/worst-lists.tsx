@@ -279,7 +279,7 @@ export default function WorstLists() {
               <TabsTrigger value="bus" className="text-xs">Buss</TabsTrigger>
               <TabsTrigger value="tram" className="text-xs">Trikk</TabsTrigger>
               <TabsTrigger value="metro" className="text-xs">T-bane</TabsTrigger>
-              <TabsTrigger value="water" className="text-xs">Båt</TabsTrigger>
+              <TabsTrigger value="ferry" className="text-xs">Båt</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>

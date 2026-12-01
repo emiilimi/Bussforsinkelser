@@ -392,6 +392,13 @@ Ruter sender ikke `vehicleMode`, så `fillna("bus")` stempler T-banen
 Planner sier `metro`. `metro` manglet i `MODES_WITH_DELAY_DATA`, så ALLE
 T-bane-legg fikk «ingen data» i reiseplanleggeren selv om dataene fantes.
 Lista slår opp Enturs navn — legg til aliaset der, ikke endre dataene.
+**Rettet i dataene fra 2026-12-01** (`pipeline/line_modes.py`): en rad VI har
+merket `bus` får Enturs linjeregister sitt transportmiddel når registeret sier
+trikk, T-bane eller båt (`tram`/`metro`/`ferry`) — i `compute_delays()` for nye
+dager, i `aggregate_stats.py` (visningen `delays_mode`) for eldre ukefiler, og i
+nettleserens DuckDB-spørringer via `lineModes` i `stats_summary.json`. `bus` på
+toglinjer (erstatningsbuss) og Flixbus (`coach`) forblir `bus`. Registeret
+bufres i `data/entur_lines.json` i 7 dager; uten nett og buffer endres ingenting.
 
 **`coach`**: finnes ikke som egen verdi i dataene våre (ekspressbusser ligger
 under `bus`), men Entur bruker `coach` i reiseforslag. `mode-icon.tsx` merker

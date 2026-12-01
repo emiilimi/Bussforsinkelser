@@ -43,6 +43,17 @@ Virker fra neste innhenting etter at grenen er flettet inn i hovedmappa;
 historikken i R2 har hoppene til den eldes ut (35 dager for overgangsfilene)
 eller ryddes. `reise-preview` flettet inn i `feat/reise-modell` (ekkofilteret).
 
+**Transportmiddel fra Enturs linjeregister** (`pipeline/line_modes.py`): rader
+vi har merket `bus` får registerets `tram`/`metro`/`ferry` (Oslo-trikken +
+Bybanen 196 000 rader i uke 48, T-banen 193 000, 55 båtlinjer 4 000). Brukes i
+`compute_delays()`, i `aggregate_stats.py` (visning `delays_mode`, bare for
+linjesnittene — kostet +30 % på den spørringen, målt 4,4 mot 3,6 s) og i
+nettleserens stopp-toppliste via `lineModes` i `stats_summary.json`. Erstatnings-
+busser på toglinjer (12 000 rader) forblir `bus`. Prøvekjørt `--only summary` mot
+hardlenket kopi: RUT 1–5 `metro`, RUT 12–19 + SKY 1–2 `tram`, 174 båtlinjer
+(147 før), ingen av dem igjen i buss-lista som Oversikt viser. Topplister-fanen
+«Båt» filtrerte på `water`, som ikke finnes i dataene — nå `ferry`.
+
 ## Endringslogg — 2026-11-30 (9): metodesiden får «Det vi legger til Enturs reiseplanlegger», luftkrav per nivå
 
 **Metodesiden** (`/metode#endringer`, ny seksjon 2; resten renummerert 3–6):

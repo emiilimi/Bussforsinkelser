@@ -61,3 +61,6 @@ data/promises/
 
 # Enturs ferdige SIRI ET-filer (data.entur.no, CSV.gz per dag/måned)
 data/entur-siri-et/
+
+# Enturs linjeregister (pipeline/line_modes.py), bufres 7 dager
+data/entur_lines.json

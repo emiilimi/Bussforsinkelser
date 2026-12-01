@@ -78,6 +78,8 @@ from pathlib import Path
 
 import duckdb
 
+import line_modes
+
 REPO_ROOT = Path(__file__).parent.parent
 PARQUET_DIR = Path(os.environ.get("PARQUET_DIR", str(REPO_ROOT / "data" / "parquet")))
 DB_PATH = os.environ.get("DATABASE_PATH", str(REPO_ROOT / "data" / "reise.db"))
@@ -659,7 +661,19 @@ def main(argv: list[str] | None = None) -> int:
     con = duckdb.connect()
     configure_duckdb(con)
     file_list = ", ".join(f"'{f.as_posix()}'" for f in files)
+    # Trikk, T-bane og båt som feeden merket «bus», får transportmiddel fra
+    # Enturs linjeregister — også i eldre ukefiler (pipeline/line_modes.py).
+    fix = line_modes.overrides()
+    con.execute("CREATE TABLE line_mode_fix (line_ref VARCHAR PRIMARY KEY, mode VARCHAR)")
+    if fix:
+        con.executemany("INSERT INTO line_mode_fix VALUES (?, ?)", list(fix.items()))
+    # Egen visning, kun for spørringene som deler på transportmiddel — de tunge
+    # stegene (overgangsfiler, stoppdetaljer) leser `delays` uten JOIN.
     con.execute(f"CREATE VIEW delays AS SELECT * FROM read_parquet([{file_list}])")
+    con.execute("""CREATE VIEW delays_mode AS
+        SELECT d.* REPLACE (CASE WHEN d.vehicle_mode = 'bus' AND f.mode IS NOT NULL
+                                 THEN f.mode ELSE d.vehicle_mode END AS vehicle_mode)
+        FROM delays d LEFT JOIN line_mode_fix f USING (line_ref)""")
 
     # CAST, ikke MAX(date) direkte: DuckDB 1.5.1 svarer fra radgruppe-
     # statistikken, som for strenger bare har 8 tegn — én enkelt ukefil gav
@@ -775,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
                         ROUND(100.0 * AVG(CASE WHEN {D} > 10 THEN 1 ELSE 0 END), 1)             AS pct_10plus,
                         ROUND(100.0 * AVG(CASE WHEN {D} < {EARLY_MIN} THEN 1 ELSE 0 END), 1)    AS pct_early,
                         COUNT(DISTINCT service_journey_id || date) AS departures
-                    FROM delays
+                    FROM delays_mode
                     WHERE date >= '{cutoff}' AND {D} IS NOT NULL
                     GROUP BY 1, 2
                     HAVING COUNT(DISTINCT service_journey_id || date) >= {MIN_JOURNEYS_LINE}
@@ -834,6 +848,9 @@ def main(argv: list[str] | None = None) -> int:
             "daily": daily,
             "lines": lines,
             "coverage": line_coverage,
+            # Linjer feeden kaller «bus» men som er trikk/T-bane/båt — for
+            # nettleserens egne DuckDB-spørringer på eldre ukefiler (line_modes.py).
+            "lineModes": fix,
         }
         summary_path = PARQUET_DIR / "stats_summary.json"
         summary_path.write_text(json.dumps(summary, separators=(",", ":")), encoding="utf-8")

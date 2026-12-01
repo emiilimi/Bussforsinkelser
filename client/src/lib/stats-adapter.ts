@@ -77,7 +77,19 @@ type Summary = {
   /** Sanntidsdekning i prosent per linje, én verdi per vindu i `windows`.
    *  Mangler i artefakter laget før feltet fantes — behandles som tomt. */
   coverage?: Record<string, Array<number | null>>;
+  /** Linjer feeden kaller «bus» men som er trikk/T-bane/båt ifølge Enturs
+   *  linjeregister (pipeline/line_modes.py). Eldre ukefiler har fortsatt
+   *  «bus» på dem, så egne DuckDB-spørringer må rette opp selv. */
+  lineModes?: Record<string, string>;
 };
+
+/** SQL-uttrykk for transportmiddel med rettelsen fra `lineModes`. */
+function modeExpr(lineModes: Record<string, string> | undefined): string {
+  const e = Object.entries(lineModes ?? {});
+  if (!e.length) return "vehicle_mode";
+  const cases = e.map(([l, m]) => `WHEN '${esc(l)}' THEN '${esc(m)}'`).join(" ");
+  return `CASE WHEN vehicle_mode = 'bus' THEN COALESCE(CASE line_ref ${cases} END, vehicle_mode) ELSE vehicle_mode END`;
+}
 
 // Kompakt radformat: [stopRef, operator, stopName, lat, lng, w7, w30, w90,
 //                     spRef, platformCode, spName]
@@ -1262,7 +1274,10 @@ async function apiLeaderboardStopsFiltered(
   const D = "COALESCE(delay_departure_min, delay_arrival_min)";
   const conds: string[] = [`${D} IS NOT NULL`, `date >= '${esc(effectiveFrom)}'`];
   if (effectiveTo) conds.push(`date <= '${esc(effectiveTo)}'`);
-  if (mode && mode !== "all") conds.push(`vehicle_mode = '${esc(mode)}'`);
+  if (mode && mode !== "all") {
+    const lineModes = (await fetchSummary().catch(() => null))?.lineModes;
+    conds.push(`${modeExpr(lineModes)} = '${esc(mode)}'`);
+  }
   if (operators.length > 0) {
     conds.push(`split_part(line_ref, ':', 1) IN (${operators.map((o) => `'${esc(o)}'`).join(", ")})`);
   } else if (quality) {
