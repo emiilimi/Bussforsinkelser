@@ -397,7 +397,8 @@ merket `bus` får Enturs linjeregister sitt transportmiddel når registeret sier
 trikk, T-bane eller båt (`tram`/`metro`/`ferry`) — i `compute_delays()` for nye
 dager, i `aggregate_stats.py` (visningen `delays_mode`) for eldre ukefiler, og i
 nettleserens DuckDB-spørringer via `lineModes` i `stats_summary.json`. `bus` på
-toglinjer (erstatningsbuss) og Flixbus (`coach`) forblir `bus`. Registeret
+toglinjer blir `railReplacementBus` («Buss for tog», egen kategori fra
+2026-12-01, ~600 avganger per hverdag); Flixbus (`coach`) forblir `bus`. Registeret
 bufres i `data/entur_lines.json` i 7 dager; uten nett og buffer endres ingenting.
 
 **`coach`**: finnes ikke som egen verdi i dataene våre (ekspressbusser ligger

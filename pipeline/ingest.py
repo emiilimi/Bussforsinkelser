@@ -51,7 +51,8 @@ AIR_MODE = "air"
 # Vehicle modes included in all aggregations. Anything outside this set is
 # dropped at the end of compute_delays(). 'coach' = flybuss / langdistansebuss,
 # kept separate from 'bus' for the reiseplanlegger filter.
-INCLUDED_MODES = {"bus", "coach", "tram", "metro", "rail", "water", "ferry", AIR_MODE}
+INCLUDED_MODES = {"bus", "coach", "tram", "metro", "rail", "water", "ferry", AIR_MODE,
+                  "railReplacementBus"}  # buss for tog, se line_modes.py
 
 # IMPORTANT: verify exact table path in the Entur data catalog at
 # https://data.entur.no/domain/public-transport-data/product/realtime_siri_et

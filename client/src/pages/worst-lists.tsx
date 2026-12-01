@@ -52,6 +52,18 @@ type LeaderboardLine = {
   totalCancellations: number | null;
 };
 
+/** Tom liste skal si hvorfor — ellers ser fanen død ut (f.eks. «Buss for tog»
+ *  før artefaktene er bygget på nytt, eller et transportmiddel uten nok avganger). */
+function EmptyRow({ cols, loading }: { cols: number; loading: boolean }) {
+  return (
+    <TableRow>
+      <TableCell colSpan={cols} className="text-sm text-muted-foreground text-center py-6">
+        {loading ? "Henter …" : "Ingen med nok avganger for dette valget i perioden."}
+      </TableCell>
+    </TableRow>
+  );
+}
+
 export default function WorstLists() {
   const [, navigate] = useLocation();
   const { operators } = useRegion();
@@ -280,6 +292,7 @@ export default function WorstLists() {
               <TabsTrigger value="tram" className="text-xs">Trikk</TabsTrigger>
               <TabsTrigger value="metro" className="text-xs">T-bane</TabsTrigger>
               <TabsTrigger value="ferry" className="text-xs">Båt</TabsTrigger>
+              <TabsTrigger value="railReplacementBus" className="text-xs">Buss for tog</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -308,6 +321,7 @@ export default function WorstLists() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {sortedWorstStops.length === 0 && <EmptyRow cols={4} loading={worstStopsFetching} />}
                   {sortedWorstStops.map((stop, i) => (
                     <TableRow key={stop.stopRef} className={i === 0 ? "bg-destructive/5 font-medium" : ""}>
                       <TableCell className="text-sm">
@@ -358,6 +372,7 @@ export default function WorstLists() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {sortedBestStops.length === 0 && <EmptyRow cols={4} loading={bestStopsFetching} />}
                   {sortedBestStops.map((stop, i) => (
                     <TableRow key={stop.stopRef} className={i === 0 ? "bg-green-500/5 font-medium" : ""}>
                       <TableCell className="text-sm">
@@ -430,6 +445,7 @@ export default function WorstLists() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {sortedReliableLines.length === 0 && <EmptyRow cols={5} loading={reliableLinesFetching} />}
                   {sortedReliableLines.map((line, i) => (
                     <TableRow key={line.lineRef} className={i === 0 ? "bg-emerald-500/5 font-medium" : ""}>
                       <TableCell className="text-sm">
@@ -483,6 +499,7 @@ export default function WorstLists() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {sortedUnreliableLines.length === 0 && <EmptyRow cols={5} loading={unreliableLinesFetching} />}
                   {sortedUnreliableLines.map((line, i) => (
                     <TableRow key={line.lineRef} className={i === 0 ? "bg-destructive/5 font-medium" : ""}>
                       <TableCell className="text-sm">

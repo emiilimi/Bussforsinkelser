@@ -7,9 +7,12 @@ regnet dem med i bussstatistikken, og Topplister sine faner «T-bane» og «Båt
 var tomme.
 
 Regelen er én: en rad VI har merket «bus» får registerets transportmiddel når
-registeret sier trikk, T-bane eller båt. Ingen andre endres:
-  - «bus» på en toglinje (GOA/SJN/VYG, 12 000 rader) er erstatningsbuss — Vy
-    sender «bus» for dem selv. De forblir buss.
+registeret sier trikk, T-bane eller båt — og blir «buss for tog»
+(`railReplacementBus`, Enturs eget navn på undertypen) når registeret sier tog
+eller erstatningsbuss. Ingen andre endres:
+  - «bus» på en toglinje (GOA/SJN/VYG, 12 000 rader i uke 48) er
+    erstatningsbuss — Vy sender «bus» for dem selv. Egen kategori fra
+    2026-12-01 (Emilie), så de verken ser ut som tog eller blandes i busslista.
   - Flixbus (registeret: coach) forblir buss; vi har ingen egen coach-verdi.
   - Rader som allerede har et annet transportmiddel (tog, ferge, fly) røres ikke.
 Båt heter «ferry» hos oss (SIRI) og «water» hos Entur, se CLAUDE.md.
@@ -36,7 +39,8 @@ JP_URL = "https://api.entur.io/journey-planner/v3/graphql"
 CLIENT_NAME = "emiliemoldestad-sentur"
 
 # Enturs transportMode -> vår vehicle_mode, for linjer vi har merket «bus».
-FROM_REGISTER = {"tram": "tram", "metro": "metro", "water": "ferry"}
+RAIL_REPLACEMENT = "railReplacementBus"
+FROM_REGISTER = {"tram": "tram", "metro": "metro", "water": "ferry", "rail": RAIL_REPLACEMENT}
 
 _overrides: dict[str, str] | None = None
 
@@ -74,6 +78,10 @@ def overrides() -> dict[str, str]:
     """line_ref -> vår vehicle_mode, for linjer der «bus» skal byttes ut."""
     global _overrides
     if _overrides is None:
-        _overrides = {l["id"]: FROM_REGISTER[l["transportMode"]]
-                      for l in register() if l.get("transportMode") in FROM_REGISTER}
+        _overrides = {}
+        for l in register():
+            if l.get("transportSubmode") == RAIL_REPLACEMENT:
+                _overrides[l["id"]] = RAIL_REPLACEMENT
+            elif l.get("transportMode") in FROM_REGISTER:
+                _overrides[l["id"]] = FROM_REGISTER[l["transportMode"]]
     return _overrides

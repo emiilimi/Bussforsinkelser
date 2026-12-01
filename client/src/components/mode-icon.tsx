@@ -9,7 +9,10 @@ import { cn } from "@/lib/utils";
 // Fly bruker SIRI-standardens 'air' i BEGGE ender (se AIR_MODE i
 // pipeline/ingest.py), nettopp for å slippe et alias-par til.
 export type VehicleMode =
-  | "bus" | "coach" | "tram" | "metro" | "rail" | "water" | "ferry" | "air";
+  | "bus" | "coach" | "tram" | "metro" | "rail" | "water" | "ferry" | "air"
+  // Buss for tog: buss-rader på toglinjer (pipeline/line_modes.py). Bare i våre
+  // egne data — Entur sier «bus» med undertypen railReplacementBus.
+  | "railReplacementBus";
 
 const ICONS: Record<VehicleMode, typeof Bus> = {
   bus: Bus,
@@ -20,17 +23,19 @@ const ICONS: Record<VehicleMode, typeof Bus> = {
   water: Ship,
   ferry: Ship,
   air: Plane,
+  railReplacementBus: Bus,
 };
 
 const LABELS: Record<VehicleMode, string> = {
   bus: "Buss",
   coach: "Flybuss",
-  tram: "Bybane",
+  tram: "Trikk",
   metro: "T-bane",
   rail: "Tog",
   water: "Båt",
   ferry: "Ferje",
   air: "Fly",
+  railReplacementBus: "Buss for tog",
 };
 
 /**

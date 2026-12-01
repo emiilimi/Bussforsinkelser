@@ -25,7 +25,7 @@ export const db = drizzle(sqlite, { schema });
 // (not 'water', which is the NeTEx/Entur transport mode name).
 // "air" = fly (AVI/Avinor). Samme verdi som SIRI-standarden og Enturs Journey
 // Planner bruker, så den slipper alias-håndteringen ferry/water trenger.
-export const INCLUDED_MODES = ["bus", "coach", "tram", "metro", "rail", "water", "ferry", "air"] as const;
+export const INCLUDED_MODES = ["bus", "coach", "tram", "metro", "rail", "water", "ferry", "air", "railReplacementBus"] as const;
 export type VehicleMode = (typeof INCLUDED_MODES)[number];
 
 // Day-type filter values used by the backend. 'all' (or undefined) = no filter.

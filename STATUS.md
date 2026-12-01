@@ -49,7 +49,12 @@ Bybanen 196 000 rader i uke 48, T-banen 193 000, 55 båtlinjer 4 000). Brukes i
 `compute_delays()`, i `aggregate_stats.py` (visning `delays_mode`, bare for
 linjesnittene — kostet +30 % på den spørringen, målt 4,4 mot 3,6 s) og i
 nettleserens stopp-toppliste via `lineModes` i `stats_summary.json`. Erstatnings-
-busser på toglinjer (12 000 rader) forblir `bus`. Prøvekjørt `--only summary` mot
+busser på toglinjer (12 000 rader) forblir `bus`.
+**Samme dag, etter ønske fra Emilie:** de får egen kategori `railReplacementBus`
+(«Buss for tog», Enturs navn på undertypen), med fane i Topplister. ~500–700
+slike avganger per hverdag, 20 linjer (VYG/GOA/SJN); 33 stopp har minst 5 per dag
+siste uke. Tomme lister sier nå fra («Ingen med nok avganger …») i stedet for å
+vise en blank tabell — fanen er tom til oppsummeringen bygges med ny kode. Prøvekjørt `--only summary` mot
 hardlenket kopi: RUT 1–5 `metro`, RUT 12–19 + SKY 1–2 `tram`, 174 båtlinjer
 (147 før), ingen av dem igjen i buss-lista som Oversikt viser. Topplister-fanen
 «Båt» filtrerte på `water`, som ikke finnes i dataene — nå `ferry`.
