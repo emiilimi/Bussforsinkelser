@@ -5,6 +5,49 @@
 
 **Sist oppdatert**: 2026-12-02
 
+## Endringslogg — 2026-12-02 (2): plan B som ett Entur-søk, flere søk per forespørsel
+
+Emilie: «har du laget en ny edge case-håndtering for plan B nå?» — ja
+(`nextSameLineCandidate`), og den er fjernet igjen. Plan B er nå ÉN generell
+spørring (`searchPlanB` i `trip-planner.tsx`), brukt både av reserven bak
+poengsummen og av Plan B-knappen:
+
+- Søkes fra holdeplassen der bussen du sitter på stopper, på tidspunktet den
+  er der, med avgangen du mistet bannet (`banned.serviceJourneys`). Da kan
+  Entur «gå på» bussen du allerede sitter i — å bli sittende er bare «ta
+  samme buss videre». Vi søker ikke fra hvert stopp langs bussen; Entur
+  prøver selv alle stopp langs alle linjer.
+- `timetableView: false` («jeg står her nå og vil fram så fort som mulig»),
+  `walkReluctance: 1`, `transferSlack` = vår 1 min.
+- `itineraryFilters.debug: limitToNumOfItineraries`: Enturs etterfiltre
+  (transit-vs-walk, similar-legs) kastet de beste svarene. Entur kaller
+  parameteren «for testing» — forsvinner den, får vi færre forslag, ikke feil.
+- Vi velger selv: tidligst fremme (hele minutter), kollektivt foran gange,
+  samme linje som du mistet. Forslag som går før avgangen du mistet er ikke
+  med, unntatt å bli sittende. Ren gange starter avgangen + 1 min, høyst
+  ~3,3 km gangvei.
+- Plan C (knappen): samme søk fra der plan B sitt bytte ryker. Reserven bak
+  poengsummen bruker i stedet neste forslag fra samme svar (ingen ekstra
+  runde) — kan avvike noen minutter (Hopstangen: 13:58 mot 14:01).
+
+Resultater (3.12): mister du 610 på Hopstangen → «blir sittende på buss 20 og
+bytter til buss 29 på Nesttun», fremme 13:54 (før: neste 20, 14:13). Mister du
+Bybanen 17:05 → 1 17:10 → 610 17:15 → gå, fremme 17:53 (før: 18:41, og 18:01
+med spesialtilfellet).
+
+**Flere søk i én forespørsel**: `POST /api/trip` tar `{ batch: [søk, …] }`
+(høyst 12) og svarer `{ results: [...] }`. Spørringen bygges i
+`shared/trip-query.ts`, felles for Express og workeren (de var to ulike
+kopier). Plan A sine søk (standard, 0 og 300 s) går i én forespørsel — målt
+765 ms mot 1210 ms. 300-søket hentes nå alltid, men brukes fortsatt bare når
+hovedsvaret har et knapt bytte. Alle plan B-søk for alle kort går i én
+forespørsel til, og Plan B-knappen gjenbruker svaret. Plan B kan ikke være med
+i plan A sin forespørsel: den avhenger av hvilken avgang du mister.
+
+Ikke målt: om Entur teller en samleforespørsel som ett søk eller flere mot
+kvoten. Hente plan B først ved klikk? Nei — reserven inngår i poengsummen og
+anbefalingen på lukkede kort. Selve søket tar 0,3–0,6 s (av og til 2 s).
+
 ## Endringslogg — 2026-12-02: reisekort som hos Entur, med poengsum
 
 Emilie: «det er komplett overveldende med så mye tekst når man skal vurdere

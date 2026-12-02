@@ -725,10 +725,15 @@ Tre konsekvenser som styrer design:
 group-pruning — å legge `stop_ref IN (...)` foran OR-kjeden endret ingenting
 (23,8 s vs 25,1 s) — og DuckDBs `enable_object_cache` (5,0 s vs 4,9–5,2 s).
 
-**Reisesøket sender tre Entur-kall (2026-11-18)**: standard + `transferSlack`
-300 og 600 (`EXTRA_TRANSFER_SLACKS` i `trip-planner.tsx`), fordi Entur bare gir
-den raskeste kjeden inn mot hver avgang og derfor skjuler reiser med god
-byttemargin. Endrer du modellen eller søket: kjør `pipeline/replay_trips.py`
+**Reisesøket er tre Entur-søk (2026-11-18)**: standard + `transferSlack`
+0 og 300 (`TIGHT_TRANSFER_SLACK`, `EXTRA_TRANSFER_SLACKS` i `trip-planner.tsx`),
+fordi Entur bare gir den raskeste kjeden inn mot hver avgang og derfor skjuler
+reiser med god byttemargin. Fra 2026-12-02 går de i ÉN forespørsel
+(`{ batch: [...] }` til `/api/trip`, bygget i `shared/trip-query.ts` for både
+Express og workeren). Plan B er ett generelt søk per bytte (`searchPlanB`:
+`timetableView: false`, avgangen du mistet bannet, Enturs debug-filter), alle
+kort i én forespørsel — ikke legg til spesialtilfeller for plan B, se STATUS.md
+2026-12-02 (2). Endrer du modellen eller søket: kjør `pipeline/replay_trips.py`
 (fra worktree/repo med `PARQUET_DIR` til reisedataene) og se at ingen nye
 `APP_FOR_TIDLIG`/`APP_FOR_SENT` dukker opp. Appens valg: `window.__reiseDebug`.
 

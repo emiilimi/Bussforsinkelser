@@ -613,26 +613,24 @@ type PlanBInfo = {
    *  sikker — Lyderhornsveien → Øvsttun lovet «fire av fem dager» med en
    *  reserve (610 → 70, 3 min bytte) som holdt 4 av 10 dager (brukertest). */
   pMake?: number; nextArrMs?: number;
+  /** Reserven er å bli sittende på bussen du er på (2026-12-02). */
+  stay?: boolean;
+  /** Resten etter «blir sittende på X»: « til Nesttun og går derfra» /
+   *  « og bytter til buss 29 på Heradshuset». */
+  stayThen?: string;
 };
 
 /** «går buss 70 kl. 21:00» / «går du fra Nesttun (22 min)». */
 function planBGoes(pb: PlanBInfo): string {
   if (pb.walk) return `går du fra ${pb.from ?? "byttestedet"} (${Math.round((pb.arrMs - pb.depMs) / 60000)} min)`;
+  if (pb.stay) return `blir du sittende på ${pb.label}${pb.stayThen ?? ""}`;
   return `går ${pb.label} kl. ${formatTime(new Date(pb.depMs).toISOString())}`;
 }
 
 /** Byttene i et reiseforslag: indeksen til legget du bytter TIL. */
-/** Luftlinje i meter. */
-function crowMeters(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const r = Math.PI / 180;
-  const x = (bLng - aLng) * r * Math.cos(((aLat + bLat) / 2) * r);
-  const y = (bLat - aLat) * r;
-  return Math.sqrt(x * x + y * y) * 6_371_000;
-}
-/** Reserven spør også om å gå hele veien når byttestedet er nærmere enn dette
- *  (luftlinje til siste holdeplass) — ~35–40 min gange. Lenger unna lønner det
- *  seg nesten aldri, og vi sparer kallet. */
-const PLAN_B_WALK_MAX_M = 2500;
+/** Lengste rene gåtur vi foreslår som plan B (gangvei, ~40 min). Var 2,5 km
+ *  luftlinje før 2026-12-02, da gange ble hentet med et eget kall. */
+const PLAN_B_WALK_MAX_ROUTE_M = 3250;
 
 function transferTargetLegs(p: TripPattern): number[] {
   const transit = p.legs.map((l, i) => (l.mode !== "foot" ? i : -1)).filter((i) => i >= 0);
@@ -1308,12 +1306,6 @@ function isWalkOnlyPattern(p: TripPattern): boolean {
   return p.legs.length > 0 && p.legs.every((l) => l.mode === "foot");
 }
 
-/** Første transit-leggs serviceJourney-id i et reiseforslag. */
-function firstTransitSjId(p: TripPattern): string | null {
-  const leg = p.legs.find((l) => l.mode !== "foot");
-  return leg?.serviceJourney?.id ?? null;
-}
-
 function useFallbackChain(opts: {
   enabled: boolean;
   transferQuayId: string | null;
@@ -1323,7 +1315,7 @@ function useFallbackChain(opts: {
   /** Avgangen du kan miste: plan B må gå ETTER denne (ellers er den plan A). */
   missedDepartureIso: string | null;
   missedSjId: string | null;
-  /** Plan A og legget du mister — for «neste avgang av samme linje». */
+  /** Plan A og legget du mister — plan B søkes derfra (planBQueryFor). */
   planA: TripPattern | null;
   legBIdx: number;
   selectedModes: string[];
@@ -1351,6 +1343,7 @@ function useFallbackChain(opts: {
       legBIdx,
       missProb.toFixed(3),
       transferMarginMin,
+      walkSpeedKmh,
       selectedModes.join(","),
       statsWindowKey(statsWindow),
     ],
@@ -1364,166 +1357,37 @@ function useFallbackChain(opts: {
     queryFn: async () => {
       const steps: FallbackStep[] = [];
       let needProb = missProb;
-      // "Du mistet bussen" betyr at den gikk før du rakk den — plan B må derfor
-      // gå strengt etter den mistede avgangen, uansett hvor tidlig P80-anslaget
-      // sier at du står på stoppet. Ellers finner Entur samme buss som plan A.
-      const missedDepMs = missedDepartureIso ? new Date(missedDepartureIso).getTime() : 0;
-      let searchFrom = new Date(
-        Math.max(new Date(missArrivalIso!).getTime(), missedDepMs + 60_000),
-      ).toISOString();
-      // Hvor du står når planen ryker. Har plan B selv et bytte som ryker,
-      // søkes neste plan derfra (Emilie 2.12: «går du fra Nesttun»), ikke fra
-      // det første byttestedet.
-      let originQuay = transferQuayId!;
-      // SJ-ider som allerede er brukt (planen du mister + tidligere fallbacks)
-      const usedSjIds = new Set<string>(missedSjId ? [missedSjId] : []);
+      // Samme søk som reserven på kortet (searchPlanB) — allerede hentet når
+      // kortet er åpnet, så Plan B-knappen svarer med en gang.
+      let q = planA && legBIdx >= 0 ? planBQueryFor(planA, legBIdx) : null;
+      const ctx: PlanBCtx = { destination: destination!, modes: selectedModes, walkSpeedKmh };
 
       const analyzePattern = (pattern: TripPattern) =>
         planMakeProb(pattern, statsWindow, duckReady ? duckQuery : NO_DUCK);
 
-      // Gange hentes separat hvis hovedsøket ikke tilbyr det: Entur filtrerer
-      // bort gåturer over ca. en halvtime når det finnes buss — men brukeren
-      // skal alltid få gange vurdert (med sin egen ganghastighet). Et søk uten
-      // tilgjengelige transportmidler (air) + directMode: foot gir ren gange
-      // med reell gåruteberegning. Gange er tidsuavhengig, så vi henter én
-      // gang og skyver tidene til hvert søketidspunkt.
-      const walkTemplates = new Map<string, TripPattern | null>();
-      const getWalkPattern = async (fromIso: string, fromQuay: string = originQuay): Promise<TripPattern | null> => {
-        let walkTemplate = walkTemplates.get(fromQuay);
-        if (walkTemplate === undefined) {
-          try {
-            const res = await apiRequest("POST", "/api/trip", {
-              from: { place: fromQuay },
-              to: destination,
-              when: fromIso,
-              transportModes: ["air"],
-              directMode: "foot",
-              walkSpeed: walkSpeedKmh / 3.6,
-              numTripPatterns: 1,
-            });
-            const d = await res.json();
-            const pats: TripPattern[] = withFlightCodes(d?.data?.trip?.tripPatterns ?? []);
-            walkTemplate = pats.find(isWalkOnlyPattern) ?? null;
-          } catch {
-            walkTemplate = null;
-          }
-          walkTemplates.set(fromQuay, walkTemplate);
-        }
-        if (!walkTemplate) return null;
-        const delta =
-          (new Date(fromIso).getTime() - new Date(walkTemplate.expectedStartTime).getTime()) /
-          60000;
-        if (Math.abs(delta) < 0.5) return walkTemplate;
-        return {
-          ...walkTemplate,
-          expectedStartTime: addMinutesToIso(walkTemplate.expectedStartTime, delta),
-          expectedEndTime: addMinutesToIso(walkTemplate.expectedEndTime, delta),
-          legs: walkTemplate.legs.map((l) => ({
-            ...l,
-            expectedStartTime: addMinutesToIso(l.expectedStartTime, delta),
-            expectedEndTime: addMinutesToIso(l.expectedEndTime, delta),
-          })),
-        };
-      };
-
-      for (let depth = 0; depth < FALLBACK_MAX_DEPTH && needProb >= FALLBACK_PROB_FLOOR; depth++) {
-        const res = await apiRequest("POST", "/api/trip", {
-          from: { place: originQuay },
-          to: destination,
-          when: searchFrom,
-          transportModes: selectedModes.length > 0 ? selectedModes : undefined,
-          walkSpeed: walkSpeedKmh / 3.6,
-          // directMode: foot → Entur returnerer også ren gange som alternativ
-          directMode: "foot",
-          numTripPatterns: 5,
-        });
-        const data = await res.json();
-        const patterns: TripPattern[] = withFlightCodes(data?.data?.trip?.tripPatterns ?? []);
-        // Kandidater: ikke en avgang vi allerede har regnet med (samme
-        // serviceJourney = samme buss), helst med start etter søketidspunktet.
-        const searchFromMs = new Date(searchFrom).getTime();
-        const usable = patterns.filter((p) => {
-          const sj = firstTransitSjId(p);
-          return sj == null || !usedSjIds.has(sj);
-        });
-        const walkPattern =
-          (usable.find(isWalkOnlyPattern) ?? null) || (await getWalkPattern(searchFrom));
-        const busCandidates = usable.filter((p) => !isWalkOnlyPattern(p));
-        let busPattern =
-          busCandidates.find((p) => new Date(p.expectedStartTime).getTime() >= searchFromMs) ??
-          busCandidates[0] ??
-          null;
-        // Første plan B: neste avgang av samme linje, resten som før — når
-        // den er fremme minst like tidlig som det Entur foreslo.
-        if (depth === 0 && planA && legBIdx >= 0) {
-          const same = await nextSameLineCandidate(planA, legBIdx, async (leg) => {
-            const q = leg.toPlace.quay?.id;
-            const w = q ? await getWalkPattern(leg.expectedEndTime, q) : null;
-            return w?.legs ?? null;
-          }).catch(() => null);
-          const minute = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
-          if (same && (!busPattern || minute(same.expectedEndTime) <= minute(busPattern.expectedEndTime))) {
-            busPattern = same;
-          }
-        }
-
+      for (let depth = 0; q && depth < FALLBACK_MAX_DEPTH && needProb >= FALLBACK_PROB_FLOOR; depth++) {
+        const cands = planBCandidates(await searchPlanB([q], ctx)[0], q);
+        const best = pickPlanB(cands, q.missedLineId);
+        if (!best) break;
         // Er ren gange raskest? Da er den planen (deterministisk — ingen
         // videre kjede), men bussen vises fortsatt som alternativ for de som
         // heller vil vente enn å gå.
-        if (
-          walkPattern &&
-          (!busPattern ||
-            new Date(walkPattern.expectedEndTime).getTime() <=
-              new Date(busPattern.expectedEndTime).getTime())
-        ) {
-          steps.push({
-            pattern: walkPattern,
-            needProb,
-            makeProb: 1,
-            daysObservedMin: null,
-            isWalk: true,
-            altOnly: false,
-          });
-          if (busPattern) {
-            const { makeProb, daysMin } = await analyzePattern(busPattern);
-            steps.push({
-              pattern: busPattern,
-              needProb,
-              makeProb,
-              daysObservedMin: daysMin,
-              isWalk: false,
-              altOnly: true,
-            });
+        if (isWalkOnlyPattern(best)) {
+          steps.push({ pattern: best, needProb, makeProb: 1, daysObservedMin: null, isWalk: true, altOnly: false });
+          const bus = pickPlanB(cands.filter((p) => !isWalkOnlyPattern(p)), q.missedLineId);
+          if (bus) {
+            const { makeProb, daysMin } = await analyzePattern(bus);
+            steps.push({ pattern: bus, needProb, makeProb, daysObservedMin: daysMin, isWalk: false, altOnly: true });
           }
           break;
         }
-
-        if (!busPattern) break;
-        const usedSj = firstTransitSjId(busPattern);
-        if (usedSj) usedSjIds.add(usedSj);
-
-        const { makeProb, daysMin } = await analyzePattern(busPattern);
-        steps.push({
-          pattern: busPattern,
-          needProb,
-          makeProb,
-          daysObservedMin: daysMin,
-          isWalk: false,
-          altOnly: false,
-        });
+        const { makeProb, daysMin } = await analyzePattern(best);
+        steps.push({ pattern: best, needProb, makeProb, daysObservedMin: daysMin, isWalk: false, altOnly: false });
         needProb = needProb * (1 - makeProb);
-        // Neste plan: har denne planen et bytte, søk fra byttestedet etter
-        // avgangen du da mister; ellers neste avgang fra samme stopp.
-        const tIdx = firstTransferLegIdx(busPattern);
-        const tQuay = tIdx >= 0 ? busPattern.legs[tIdx].fromPlace.quay?.id : undefined;
-        if (tQuay && makeProb < 1) {
-          originQuay = tQuay;
-          searchFrom = addMinutesToIso(busPattern.legs[tIdx].expectedStartTime, 1);
-          const sj = busPattern.legs[tIdx].serviceJourney?.id;
-          if (sj) usedSjIds.add(sj);
-        } else {
-          searchFrom = addMinutesToIso(busPattern.expectedStartTime, 1);
-        }
+        // Neste plan: ryker planens eget bytte, samme søk derfra (Emilie 2.12:
+        // «går du fra Nesttun»). Uten bytte kan den ikke ryke.
+        const tIdx = firstTransferLegIdx(best);
+        q = tIdx >= 0 && makeProb < 1 ? planBQueryFor(best, tIdx, q.banned) : null;
       }
       return steps;
     },
@@ -2024,78 +1888,175 @@ function StopSearch({
 // ---------------------------------------------------------------------------
 
 /**
- * Plan B «neste avgang av samme linje, resten av reisen som før» (Emilie
- * 2.12, Lyderhornsveien → Øvsttun: mister du Bybanen 17:25, rekker neste bane
- * fortsatt 71-bussen). Entur gir ikke det forslaget fra byttestedet — det
- * ender med 13 min gange, og Entur foretrekker å vente en halvtime på 70 uten
- * gange. Mønsteret starter på byttestedet (legget du mistet). Rekker neste
- * avgang ikke et senere bytte, går du fra der du går av (`walkTail`) —
- * «ta neste bane og gå fra Nesttun». Null når det heller ikke går.
+ * Plan B-søket (2026-12-02): ÉN generell Entur-spørring i stedet for egne
+ * spesialtilfeller (neste avgang av samme linje, gange for seg, bli sittende).
+ *
+ * Spørsmålet er «du er HER nå og har mistet avgangen — hva er du fremme med
+ * først?». Vi søker fra holdeplassen der bussen du sitter på stopper, på
+ * tidspunktet den er der. Da kan Entur «gå på» bussen du allerede sitter i
+ * (= bli sittende til Nesttun og gå), ta neste bane, bytte et annet sted
+ * eller gå. Entur prøver selv alle stopp langs alle linjer.
+ *  - timetableView: false — Enturs «jeg står på stasjonen og vil fram så
+ *    fort som mulig». Standarden leter også etter senest mulig avgang.
+ *  - banned: avgangen(e) du har mistet — ellers ingenting.
+ *  - walkReluctance 1: gange regnes som tid, ikke straff. transferSlack =
+ *    vår egen byttemargin (1 min) — Enturs 2 min skjuler bytter vi regner
+ *    som mulige, og 0 ga bytter uten margin der vi mangler data og derfor
+ *    antar at byttet går. Byttene vurderes så av planMakeProb.
+ *  - itineraryDebug: Entur kastet «bli sittende på 20 og gå 28 min, fremme
+ *    13:59» (transit-vs-walk-filteret) og «1 → 610 → gå, fremme 17:53» selv
+ *    om de var fremme først. Med debug kommer de med; vi velger tidligst
+ *    fremme selv. Entur kaller parameteren «for testing» — endrer de den,
+ *    får vi færre forslag, ikke feil.
+ * Målt mot Entur: 0,3–0,6 s per søk (av og til 2 s), flere i én forespørsel.
  */
-async function nextSameLineCandidate(
-  p: TripPattern,
-  legBIdx: number,
-  walkTail?: (leg: TripLeg) => Promise<TripLeg[] | null>,
-): Promise<TripPattern | null> {
+type PlanBQuery = {
+  /** Holdeplassen der bussen du sitter på stopper (før byttet). */
+  fromQuay: string;
+  /** Når den er der (plan A sin tid). */
+  whenIso: string;
+  /** Bussen du sitter på — å bli sittende er lov. */
+  ownSjId: string | null;
+  /** Avgangen du mistet: andre forslag må gå etter den. */
+  missedMs: number;
+  missedLineId: string | null;
+  /** Avganger du har mistet (denne og tidligere i kjeden). */
+  banned: string[];
+};
+
+type PlanBCtx = { destination: Record<string, unknown>; modes: string[]; walkSpeedKmh: number };
+
+/** Plan B når du mister legget `legBIdx` i `p`. Null uten transitlegg før det. */
+function planBQueryFor(p: TripPattern, legBIdx: number, banned: string[] = []): PlanBQuery | null {
   const legB = p.legs[legBIdx];
-  const quay = legB?.fromPlace.quay?.id;
-  const lineRef = legB?.line?.id;
-  if (!quay || !lineRef) return null;
-  const missedMs = new Date(legB.expectedStartTime).getTime();
-  const url = `/api/departures/${encodeURIComponent(quay)}?startTime=${encodeURIComponent(
-    new Date(missedMs + 30_000).toISOString(),
-  )}&minutes=60&limit=40`;
-  const res = await apiRequest("GET", url);
-  const d = (await res.json()) as { departures?: AltDepartureRaw[] };
-  const next = (d.departures ?? [])
-    .filter((x) => x.lineRef === lineRef && !x.cancelled && x.serviceJourneyId !== legB.serviceJourney?.id)
-    .map((x) => ({ x, ms: new Date(x.expectedTime ?? x.aimedTime ?? "").getTime() }))
-    .filter(({ ms }) => Number.isFinite(ms) && ms > missedMs + 30_000)
-    .sort((a, b) => a.ms - b.ms)[0];
-  if (!next) return null;
-  const shifted = shiftPatternLeg(p, legBIdx, new Date(next.ms).toISOString(), next.x.serviceJourneyId);
-  let legs = shifted.legs.slice(legBIdx);
-  let walked = false;
-  // Rekker den resten? Hvert transit-legg må være fremme før neste går (+ gange).
-  outer: for (let i = 0; i < legs.length; i++) {
-    if (legs[i].mode === "foot") continue;
-    let walkSec = 0;
-    for (let j = i + 1; j < legs.length; j++) {
-      if (legs[j].mode === "foot") { walkSec += legs[j].duration ?? 0; continue; }
-      if (new Date(legs[i].expectedEndTime).getTime() + walkSec * 1000 > new Date(legs[j].expectedStartTime).getTime()) {
-        const tail = walkTail ? await walkTail(legs[i]) : null;
-        if (!tail || tail.length === 0) return null;
-        legs = [...legs.slice(0, i + 1), ...tail];
-        walked = true;
-        break outer;
-      }
-      break;
-    }
-  }
-  const startIso = legs[0].expectedStartTime;
-  const endIso = legs[legs.length - 1].expectedEndTime;
+  let prev: TripLeg | null = null;
+  for (let i = legBIdx - 1; i >= 0; i--) if (p.legs[i].mode !== "foot") { prev = p.legs[i]; break; }
+  const fromQuay = prev?.toPlace.quay?.id;
+  if (!legB || !prev || !fromQuay) return null;
+  const sj = legB.serviceJourney?.id;
   return {
-    ...shifted,
-    legs,
-    expectedStartTime: startIso,
-    expectedEndTime: endIso,
-    // Rutetidene er plan A sine — de gjelder ikke en annen avgang eller gange.
-    aimedStartTime: legs[0].aimedStartTime ?? startIso,
-    aimedEndTime: walked ? endIso : shifted.aimedEndTime,
-    duration: (new Date(endIso).getTime() - new Date(startIso).getTime()) / 1000,
+    fromQuay,
+    whenIso: prev.expectedEndTime,
+    ownSjId: prev.serviceJourney?.id ?? null,
+    missedMs: new Date(legB.expectedStartTime).getTime(),
+    missedLineId: legB.line?.id ?? null,
+    banned: Array.from(new Set([...banned, ...(sj ? [sj] : [])])),
   };
 }
 
-/** Et gangstrekk som TripLeg, for reserver der bare tiden er kjent. */
-function walkLegFrom(leg: TripLeg, durMs: number, toName: string): TripLeg {
-  const end = new Date(new Date(leg.expectedEndTime).getTime() + durMs).toISOString();
+function planBBody(q: PlanBQuery, ctx: PlanBCtx) {
   return {
-    mode: "foot", transportSubmode: null,
-    fromPlace: leg.toPlace, toPlace: { name: toName, quay: null },
-    line: null,
-    expectedStartTime: leg.expectedEndTime, expectedEndTime: end,
-    aimedStartTime: leg.expectedEndTime, aimedEndTime: end,
-    duration: durMs / 1000, distance: 0, intermediateQuays: [], pointsOnLink: null, serviceJourney: null,
+    from: { place: q.fromQuay },
+    to: ctx.destination,
+    when: q.whenIso,
+    transportModes: ctx.modes.length > 0 ? ctx.modes : undefined,
+    walkSpeed: ctx.walkSpeedKmh / 3.6,
+    directMode: "foot",
+    timetableView: false,
+    bannedServiceJourneys: q.banned,
+    walkReluctance: 1,
+    transferSlack: TRANSFER_MARGIN_MIN * 60,
+    itineraryDebug: "limitToNumOfItineraries",
+    numTripPatterns: 8,
+  };
+}
+
+/** Samme søk hentes én gang — reserven (poengsummen) og Plan B-knappen deler svaret. */
+const planBSearchCache = new Map<string, Promise<TripPattern[]>>();
+const TRIP_BATCH_MAX = 12; // = shared/trip-query.ts
+
+/** Plan B-søkene som ikke alt er hentet går i én forespørsel (høyst 12 per). */
+function searchPlanB(qs: PlanBQuery[], ctx: PlanBCtx): Promise<TripPattern[]>[] {
+  if (planBSearchCache.size > 400) planBSearchCache.clear();
+  const bodies = qs.map((q) => planBBody(q, ctx));
+  const keys = bodies.map((b) => JSON.stringify(b));
+  const todo: { key: string; body: unknown }[] = [];
+  keys.forEach((key, i) => {
+    if (!planBSearchCache.has(key) && !todo.some((t) => t.key === key)) todo.push({ key, body: bodies[i] });
+  });
+  for (let c = 0; c < todo.length; c += TRIP_BATCH_MAX) {
+    const chunk = todo.slice(c, c + TRIP_BATCH_MAX);
+    const req = apiRequest("POST", "/api/trip", chunk.length === 1 ? chunk[0].body : { batch: chunk.map((t) => t.body) })
+      .then((r) => r.json())
+      .then((d) => (chunk.length === 1 ? [d] : (d?.results ?? [])) as any[]);
+    chunk.forEach((t, i) => {
+      const pr = req.then((rs) => withFlightCodes((rs[i]?.data?.trip?.tripPatterns ?? []) as TripPattern[]));
+      // Feilet kallet: glem det, så neste visning prøver igjen.
+      pr.catch(() => planBSearchCache.delete(t.key));
+      planBSearchCache.set(t.key, pr);
+    });
+  }
+  return keys.map((k) => planBSearchCache.get(k)!);
+}
+
+/**
+ * Forslag du faktisk kan ta: bli sittende på bussen din, eller noe som går
+ * etter avgangen du mistet (gange dit medregnet). Ren gange starter når du
+ * merker at du mistet byttet (avgangen + 1 min).
+ */
+function planBCandidates(pats: TripPattern[], q: PlanBQuery): TripPattern[] {
+  const out: TripPattern[] = [];
+  for (const p of pats) {
+    const fi = p.legs.findIndex((l) => l.mode !== "foot");
+    if (fi < 0) {
+      const dist = p.legs.reduce((s, l) => s + (l.distance ?? 0), 0);
+      if (dist > PLAN_B_WALK_MAX_ROUTE_M) continue;
+      const delta = (q.missedMs + 60_000 - new Date(p.expectedStartTime).getTime()) / 60000;
+      out.push(delta > 0 ? shiftPatternTimes(p, delta) : p);
+      continue;
+    }
+    const first = p.legs[fi];
+    const sj = first.serviceJourney?.id ?? null;
+    if (sj && q.banned.includes(sj)) continue;
+    if (fi === 0 && sj != null && sj === q.ownSjId) { out.push(p); continue; }
+    if (new Date(p.expectedStartTime).getTime() >= q.missedMs) out.push(p);
+  }
+  return out;
+}
+
+/** Tidligst fremme (hele minutter); ved likt: kollektivt foran gange, samme
+ *  linje som du mistet («ta neste bane»), så den som går først. */
+function pickPlanB(cands: TripPattern[], missedLineId: string | null): TripPattern | null {
+  const min = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
+  const firstT = (p: TripPattern) => p.legs.find((l) => l.mode !== "foot");
+  return [...cands].sort((x, y) => {
+    const arr = min(x.expectedEndTime) - min(y.expectedEndTime);
+    if (arr !== 0) return arr;
+    const fx = firstT(x), fy = firstT(y);
+    const walk = (fx ? 0 : 1) - (fy ? 0 : 1);
+    if (walk !== 0) return walk;
+    const same = (fy?.line?.id === missedLineId ? 1 : 0) - (fx?.line?.id === missedLineId ? 1 : 0);
+    if (same !== 0) return same;
+    return new Date((fx ?? x).expectedStartTime).getTime() - new Date((fy ?? y).expectedStartTime).getTime();
+  })[0] ?? null;
+}
+
+/** Ryker plan B sitt eget bytte: det du da er fremme med først blant de
+ *  andre forslagene (uten avgangene du da har mistet). */
+function nextAfterPlanB(cands: TripPattern[], chosen: TripPattern): number | null {
+  const lost = new Set(chosen.legs.filter((l) => l.mode !== "foot").slice(1)
+    .map((l) => l.serviceJourney?.id).filter((x): x is string => !!x));
+  const endMs = new Date(chosen.expectedEndTime).getTime();
+  const t = cands
+    .filter((p) => !p.legs.some((l) => l.serviceJourney?.id && lost.has(l.serviceJourney.id)))
+    .map((p) => new Date(p.expectedEndTime).getTime())
+    .filter((ms) => ms > endMs + 60_000)
+    .sort((a, b) => a - b)[0];
+  return t ?? null;
+}
+
+/** Hele reiseforslaget forskjøvet `deltaMin` minutter (ren gange). */
+function shiftPatternTimes(p: TripPattern, deltaMin: number): TripPattern {
+  const s = (iso: string) => addMinutesToIso(iso, deltaMin);
+  return {
+    ...p,
+    expectedStartTime: s(p.expectedStartTime), expectedEndTime: s(p.expectedEndTime),
+    aimedStartTime: s(p.aimedStartTime ?? p.expectedStartTime), aimedEndTime: s(p.aimedEndTime ?? p.expectedEndTime),
+    legs: p.legs.map((l) => ({
+      ...l,
+      expectedStartTime: s(l.expectedStartTime), expectedEndTime: s(l.expectedEndTime),
+      aimedStartTime: s(l.aimedStartTime ?? l.expectedStartTime), aimedEndTime: s(l.aimedEndTime ?? l.expectedEndTime),
+    })),
   };
 }
 
@@ -2838,9 +2799,9 @@ function TransferFallbacks({
   // Hvordan reserven er funnet — bak et info-ikon (Emilie 2.12: for mye tekst).
   const searchedFrom = (
     <InfoTip ariaLabel="Hvordan plan B er funnet">
-      Søkt fra {formatStopName(legB.fromPlace.quay?.name ?? legB.fromPlace.name ?? "")} fra kl. {formatTime(missArrivalIso)} –
-      da er du der 4 av 5 dager selv om {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} er sen
-      {p80ArrDelay == null && " (antatt 5 min forsinkelse – vi mangler data)"}.
+      Søkt fra {formatStopName(legA.toPlace.quay?.name ?? legA.toPlace.name ?? "")}, der {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} stopper,
+      kl. {formatTime(legA.expectedEndTime)}: det som er fremme først av å bli sittende, en senere avgang, et annet bytte eller å gå.
+      Avganger før {formatTime(legB.expectedStartTime)} er ikke med – dem har du mistet.
     </InfoTip>
   );
 
@@ -5228,22 +5189,29 @@ export default function TripPlanner() {
         wheelchairAccessible: wheelchairAccessible || undefined,
       };
       // Ekstra-søk bare ved nytt søk med standard margin — har brukeren valgt
-      // margin selv, eller blar i tid, brukes den alene.
-      const extraSearch = (slack: number) =>
-        apiRequest("POST", "/api/trip", { ...tripBody, transferSlack: slack, numTripPatterns: 8 })
-          .then((r) => r.json())
-          .then((d) => ({ slack, ps: withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]) }))
-          .catch(() => ({ slack, ps: [] as TripPattern[] }));
-      // 0 min-søket avhenger ikke av hovedsvaret og går parallelt med det.
-      const tightSearch = !opts?.cursor && userSlack === undefined && risky ? [extraSearch(TIGHT_TRANSFER_SLACK)] : [];
-      const tripRes = await apiRequest("POST", "/api/trip", {
+      // margin selv, eller blar i tid, brukes den alene. Alle søkene går i
+      // ÉN forespørsel (2026-12-02, shared/trip-query.ts): 0,8 s mot 1,2 s,
+      // og 300-søket venter ikke lenger på hovedsvaret. Det brukes fortsatt
+      // bare når hovedsvaret har et knapt bytte (needsSafer under).
+      const fresh = !opts?.cursor && userSlack === undefined;
+      const mainBody = {
         ...tripBody,
         transferSlack: userSlack,
         numTripPatterns: 12, // hoytt tall -> Entur beregner dynamisk searchWindow riktig
         // Ved paginering overstyrer cursoren dateTime/searchWindow hos Entur
         pageCursor: opts?.cursor,
-      });
-      let tripData = await tripRes.json();
+      };
+      const extraSlacks = fresh ? [...(risky ? [TIGHT_TRANSFER_SLACK] : []), ...EXTRA_TRANSFER_SLACKS] : [];
+      const extraBodies = extraSlacks.map((slack) => ({ ...tripBody, transferSlack: slack, numTripPatterns: 8 }));
+      const tripRes = await apiRequest("POST", "/api/trip",
+        extraBodies.length > 0 ? { batch: [mainBody, ...extraBodies] } : mainBody);
+      const tripJson = await tripRes.json();
+      const batchResults: any[] | null = Array.isArray(tripJson?.results) ? tripJson.results : null;
+      const allExtras = extraSlacks.map((slack, i) => ({
+        slack,
+        ps: withFlightCodes((batchResults?.[i + 1]?.data?.trip?.tripPatterns ?? []) as TripPattern[]),
+      }));
+      let tripData = batchResults ? batchResults[0] : tripJson;
       // Tomt svar på et nytt søk: Enturs dynamiske vindu er for kort når det
       // ikke går noe i timene rundt tiden («fremme 05:15» fra Åsane ga ingen
       // forslag, mens siste nattbuss er fremme 01:31 — brukertest 1.12).
@@ -5270,12 +5238,11 @@ export default function TripPlanner() {
 
       const trip = tripData?.data?.trip;
       const basePatterns: TripPattern[] = withFlightCodes(trip?.tripPatterns ?? []);
-      // Tryggere-søket (300 s) bare når hovedsvaret har et knapt bytte — se
-      // SAFER_SEARCH_IF_MARGIN_BELOW. Det koster et ekstra Entur-kall og
-      // ~1 s, men bare der det kan endre svaret.
-      const needsSafer = !opts?.cursor && userSlack === undefined
+      // Tryggere-søket (300 s) brukes bare når hovedsvaret har et knapt bytte —
+      // se SAFER_SEARCH_IF_MARGIN_BELOW. Det er hentet i samme forespørsel.
+      const needsSafer = fresh
         && basePatterns.some((q) => transferMarginsMin(q).some((m) => m < SAFER_SEARCH_IF_MARGIN_BELOW));
-      const extraRes = await Promise.all([...tightSearch, ...(needsSafer ? EXTRA_TRANSFER_SLACKS.map(extraSearch) : [])]);
+      const extraRes = allExtras.filter((x) => x.slack === TIGHT_TRANSFER_SLACK || needsSafer);
       const extras = extraRes.flatMap((x) => x.ps);
       // Forslag som BARE 0 min-søket fant: knappe bytter. Slås ikke ut av
       // tryggere forslag med en annen rutekombinasjon (mergeSlackVariants).
@@ -5376,10 +5343,7 @@ export default function TripPlanner() {
   // ekstra-søkene typisk 70-bussen fra Nesttun i halvparten av dem. Ett kall
   // per avgang, ikke per forslag (2026-11-18: ~25 → ~8 kall per reisesøk).
   const planBLegCache = useRef(new Map<string, Promise<PlanBInfo | null>>());
-  // Gangtid fra et byttested til målet (ms) — avhenger ikke av klokkeslettet,
-  // så ett kall per holdeplass, ikke per bytte.
-  const walkDurCache = useRef(new Map<string, Promise<number | null>>());
-  useEffect(() => { setPlanB(new Map()); planBLegCache.current = new Map(); walkDurCache.current = new Map(); }, [tripPatterns]);
+  useEffect(() => { setPlanB(new Map()); planBLegCache.current = new Map(); }, [tripPatterns]);
   const planBRef = useRef(planB);
   planBRef.current = planB;
   const planBInFlight = useRef(new Set<string>());
@@ -5399,181 +5363,66 @@ export default function TripPlanner() {
     // ~0,4–2,8 s per Entur-kall, og svaret ventet på det tregeste i køen).
     // Serveren cacher trip-svar i 5 min, så gjentatte søk koster ikke nye kall.
     for (const p of todo) planBInFlight.current.add(patternKey(p));
+    // Alle plan B-søkene for alle kortene i ÉN forespørsel (2026-12-02);
+    // fetchOne under henter dem fra searchPlanB sin buffer.
+    const planBCtx: PlanBCtx = { destination: destinationLocation, modes: selectedModes, walkSpeedKmh };
+    searchPlanB(
+      todo.flatMap((p) => transferTargetLegs(p).map((j) => planBQueryFor(p, j))).filter((q): q is PlanBQuery => q != null),
+      planBCtx,
+    ).forEach((pr) => pr.catch(() => null));
     todo.forEach(async (p) => {
       const k = patternKey(p);
-      // Siste holdeplass i forslaget — for å vurdere om gange er realistisk.
-      const lastTransit = [...p.legs].reverse().find((l) => l.mode !== "foot");
       const fetchOne = async (j: number): Promise<PlanBInfo | null> => {
-          const leg = p.legs[j];
-          const quay = leg.fromPlace.quay?.id;
-          if (!quay) return null;
-          // Å gå resten kan slå å vente på neste buss (Nesttun → Øvsttun:
-          // 27 min gange mot 70-bussen om en time). Entur tar ikke med det
-          // rene gå-alternativet når en buss finnes, selv med directMode —
-          // så vi spør om gange for seg, men bare når det er gangavstand.
-          // Gangtid fra en holdeplass til målet, når det er gangavstand.
-          const walkFrom = (fq: TripLeg["fromPlace"]["quay"], whenIso: string): Promise<number | null> => {
-            const tq = lastTransit?.toPlace.quay;
-            const nearEnough = !!fq?.id && fq.latitude != null && fq.longitude != null && tq?.latitude != null && tq?.longitude != null
-              && crowMeters(fq.latitude, fq.longitude, tq.latitude, tq.longitude) <= PLAN_B_WALK_MAX_M;
-            if (!nearEnough) return Promise.resolve(null);
-            const hit = walkDurCache.current.get(fq!.id);
-            if (hit) return hit;
-            const pr = apiRequest("POST", "/api/trip", {
-              from: { place: fq!.id },
-              to: destinationLocation,
-              when: whenIso,
-              walkSpeed: walkSpeedKmh / 3.6,
-              walkOnly: true,
-              directMode: "foot",
-              numTripPatterns: 1,
-            }).then((r) => r.json()).then((d) => {
-              const w = (d?.data?.trip?.tripPatterns ?? [])[0] as TripPattern | undefined;
-              return w ? new Date(w.expectedEndTime).getTime() - new Date(w.expectedStartTime).getTime() : null;
-            }).catch(() => null);
-            walkDurCache.current.set(fq!.id, pr);
-            return pr;
-          };
-          const walkDur = walkFrom(leg.fromPlace.quay, leg.expectedStartTime);
-          // Neste avgang av samme linje, resten som før (se nextSameLineCandidate).
-          // Har den et bytte som kan ryke, er gange fra DET byttestedet
-          // alternativet (Emilie 2.12: «hvis den er sen, går du fra Nesttun»).
-          const sameP = (async (): Promise<PlanBInfo | null> => {
-            try {
-              const c = await nextSameLineCandidate(p, j, async (l) => {
-                const ms = await walkFrom(l.toPlace.quay, l.expectedEndTime);
-                return ms == null ? null : [walkLegFrom(l, ms, p.legs[p.legs.length - 1].toPlace.name)];
-              });
-              const first = c?.legs.find((l) => l.mode !== "foot");
-              if (!c || !first) return null;
-              const info: PlanBInfo = {
-                arrMs: new Date(c.expectedEndTime).getTime(),
-                depMs: new Date(first.expectedStartTime).getTime(),
-                label: simpleLegName(first),
-                from: formatStopName(first.fromPlace.name ?? ""),
-              };
-              const tIdx = firstTransferLegIdx(c);
-              if (tIdx >= 0) {
-                const { makeProb } = await Promise.race([
-                  planMakeProb(c, resolvedStatsWindow, NO_DUCK),
-                  new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
-                ]).catch(() => ({ makeProb: 1 }));
-                if (makeProb < 1) {
-                  const missAt = new Date(c.legs[tIdx].expectedStartTime).getTime() + 60_000;
-                  const ms = await walkFrom(c.legs[tIdx].fromPlace.quay, c.legs[tIdx].expectedStartTime);
-                  info.pMake = makeProb;
-                  if (ms != null) info.nextArrMs = missAt + ms;
-                }
-              }
-              return info;
-            } catch {
-              return null;
-            }
-          })();
-          // Du oppdager at du mistet byttet når bussen går — gå derfra.
-          const missedAt = new Date(leg.expectedStartTime).getTime() + 60_000;
-          const walkP: Promise<PlanBInfo | null> = walkDur.then((ms) => ms == null ? null : {
-            arrMs: missedAt + ms, depMs: missedAt,
-            label: "gange", walk: true,
-            from: formatStopName(leg.fromPlace.name ?? ""),
-          });
-          const transitP = (async (): Promise<PlanBInfo | null> => {
-          try {
-            const res = await apiRequest("POST", "/api/trip", {
-              from: { place: quay },
-              to: destinationLocation,
-              when: new Date(new Date(leg.expectedStartTime).getTime() + 60_000).toISOString(),
-              transportModes: selectedModes.length > 0 ? selectedModes : undefined,
-              walkSpeed: walkSpeedKmh / 3.6,
-              directMode: "foot",
-              numTripPatterns: 3,
-            });
-            const json = await res.json();
-            const pats: TripPattern[] = withFlightCodes(json?.data?.trip?.tripPatterns ?? []);
-            const missedSj = leg.serviceJourney?.id;
-            const missedMs = new Date(leg.expectedStartTime).getTime();
-            const next = pats
-              .filter((q) => {
-                const first = q.legs.find((l) => l.mode !== "foot");
-                if (!first) return true; // bare gange
-                return first.serviceJourney?.id !== missedSj
-                  && new Date(first.expectedStartTime).getTime() > missedMs;
-              })
-              .sort((x, y) => {
-                // Tidligst fremme; ved likt: samme linje som du mistet (det
-                // naturlige — «ta neste bane»), så den som går først.
-                // Hele minutter: rutetidene har sekunder, og 20 s skal ikke avgjøre.
-                const min = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
-                const arr = min(x.expectedEndTime) - min(y.expectedEndTime);
-                if (arr !== 0) return arr;
-                const fx = x.legs.find((l) => l.mode !== "foot");
-                const fy = y.legs.find((l) => l.mode !== "foot");
-                const same = (fy?.line?.id === leg.line?.id ? 1 : 0) - (fx?.line?.id === leg.line?.id ? 1 : 0);
-                if (same !== 0) return same;
-                return new Date((fx ?? x).expectedStartTime).getTime() - new Date((fy ?? y).expectedStartTime).getTime();
-              })[0];
-            if (!next) return null;
-            const first = next.legs.find((l) => l.mode !== "foot");
-            // Har reserven selv bytter, regnes de med: rekker du dem ikke,
-            // er du fremme med det neste alternativet Entur ga (eller går).
-            let pMake: number | undefined;
-            let nextArrMs: number | undefined;
-            if (first && next.legs.filter((l) => l.mode !== "foot").length > 1) {
-              // Bare overgangsfilene, og høyst 5 s: svaret venter på reserven,
-              // og DuckDB-veien tar 40–110 s (målt: Gausel → Sola sto fast på
-              // «Sjekker …» da den ble brukt her). Uten data: som før.
-              const { makeProb } = await Promise.race([
-                planMakeProb(next, resolvedStatsWindow, NO_DUCK),
-                new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
-              ]).catch(() => ({ makeProb: 1 }));
-              const endMs = new Date(next.expectedEndTime).getTime();
-              const after = pats
-                .map((q) => new Date(q.expectedEndTime).getTime())
-                .filter((t) => t > endMs + 60_000)
-                .sort((a, b) => a - b)[0];
-              if (makeProb < 1 && after != null) { pMake = makeProb; nextArrMs = after; }
-            }
-            if (!first) {
-              return {
-                arrMs: new Date(next.expectedEndTime).getTime(),
-                depMs: new Date(next.expectedStartTime).getTime(),
-                label: "gange", walk: true,
-                from: formatStopName(leg.fromPlace.name ?? ""),
-              };
-            }
+        // Ett generelt søk (searchPlanB): bli sittende, neste avgang, et
+        // annet bytte eller gange — det som er fremme først.
+        const q = planBQueryFor(p, j);
+        if (!q) return null;
+        try {
+          const cands = planBCandidates(await searchPlanB([q], planBCtx)[0], q);
+          const best = pickPlanB(cands, q.missedLineId);
+          if (!best) return null;
+          const arrMs = new Date(best.expectedEndTime).getTime();
+          const first = best.legs.find((l) => l.mode !== "foot");
+          if (!first) {
             return {
-              arrMs: new Date(next.expectedEndTime).getTime(),
-              depMs: new Date(first.expectedStartTime).getTime(),
-              label: simpleLegName(first),
-              from: formatStopName(first.fromPlace.name ?? ""),
-              pMake, nextArrMs,
+              arrMs, depMs: new Date(best.expectedStartTime).getTime(),
+              label: "gange", walk: true,
+              from: formatStopName(best.legs[0]?.fromPlace.name ?? p.legs[j].fromPlace.name ?? ""),
             };
-          } catch {
-            return null;
           }
-          })();
-          const [walk, enturTransit, same] = await Promise.all([walkP, transitP, sameP]);
-          // Samme linje, neste avgang, vinner over Entur-forslaget når den er
-          // fremme minst like tidlig (hele minutter).
-          // Ryker dens eget bytte: gange derfra eller Entur-forslaget, det
-          // som er fremme først. Uten noe av det regnes den som sikker.
-          const sameNext = same
-            ? [same.nextArrMs, enturTransit?.arrMs].filter((x): x is number => x != null && x > same.arrMs)
-            : [];
-          const transit = same && (!enturTransit || Math.floor(same.arrMs / 60000) <= Math.floor(enturTransit.arrMs / 60000))
-            ? {
-                ...same,
-                pMake: same.pMake != null && sameNext.length > 0 ? same.pMake : undefined,
-                nextArrMs: sameNext.length > 0 ? Math.min(...sameNext) : undefined,
-              }
-            : enturTransit;
-          // Tidligst fremme vinner; ved likt (hele minutter) bussen.
-          if (walk && (!transit || Math.floor(walk.arrMs / 60000) < Math.floor(transit.arrMs / 60000))) return walk;
-          // Gange er også reserven for reservens eget bytte, når den er raskere.
-          if (transit?.pMake != null && walk && transit.nextArrMs != null && walk.arrMs < transit.nextArrMs) {
-            return { ...transit, nextArrMs: walk.arrMs };
+          const last = best.legs[best.legs.length - 1];
+          const transit = best.legs.filter((l) => l.mode !== "foot");
+          const stay = q.ownSjId != null && first.serviceJourney?.id === q.ownSjId;
+          const info: PlanBInfo = {
+            arrMs,
+            depMs: new Date(first.expectedStartTime).getTime(),
+            label: simpleLegName(first),
+            from: formatStopName(first.fromPlace.name ?? ""),
+            stay,
+            stayThen: !stay ? undefined
+              : transit.length > 1
+                ? ` og bytter til ${simpleLegName(transit[1])} på ${formatStopName(transit[1].fromPlace.name ?? "")}`
+                // Gange til slutt («… til Nesttun og går derfra») når den er lang.
+                : last.mode === "foot" && (last.duration ?? 0) >= 5 * 60
+                  ? ` til ${formatStopName(last.fromPlace.name ?? "")} og går derfra` : undefined,
+          };
+          // Har reserven selv bytter, regnes de med: rekker du dem ikke, er
+          // du fremme med det neste forslaget fra samme søk.
+          if (transit.length > 1) {
+            // Bare overgangsfilene, og høyst 5 s: svaret venter på reserven,
+            // og DuckDB-veien tar 40–110 s (målt: Gausel → Sola sto fast på
+            // «Sjekker …» da den ble brukt her). Uten data: som før.
+            const { makeProb } = await Promise.race([
+              planMakeProb(best, resolvedStatsWindow, NO_DUCK),
+              new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
+            ]).catch(() => ({ makeProb: 1 }));
+            const after = nextAfterPlanB(cands, best);
+            if (makeProb < 1 && after != null) { info.pMake = makeProb; info.nextArrMs = after; }
           }
-          return transit;
+          return info;
+        } catch {
+          return null;
+        }
       };
       const one = (j: number): Promise<PlanBInfo | null> => {
         const leg = p.legs[j];
@@ -6211,7 +6060,9 @@ export default function TripPlanner() {
                       <p className="text-[15px] leading-snug">
                         {pb.walk
                           ? <>Regn med at du mister byttet og går fra {pb.from ?? "byttestedet"} ({Math.round((pb.arrMs - pb.depMs) / 60000)} min)</>
-                          : <>Regn med at du tar {pb.label}{pb.from ? ` fra ${pb.from}` : ""} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
+                          : pb.stay
+                            ? <>Regn med at du mister byttet og blir sittende på {pb.label}{pb.stayThen ?? ""}</>
+                            : <>Regn med at du tar {pb.label}{pb.from ? ` fra ${pb.from}` : ""} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null
                           ? (pbInTime
                             // «i god tid» bare med reell margin: 08:12 mot frist 08:15 er ikke det (brukertest 1.12).
@@ -6227,7 +6078,7 @@ export default function TripPlanner() {
                       <p className="text-[15px] leading-snug">
                         {pm == null ? "Vi har ikke data om byttet" : tw ? tw.text : "Byttet er usikkert"}
                         {pbInTime
-                          ? <>. Og mister du det, er det ikke så farlig: {pb.walk ? <>da {planBGoes(pb)}</> : <>{pb.label} går kl. {t(pb.depMs)}</>}</>
+                          ? <>. Og mister du det, er det ikke så farlig: {pb.walk || pb.stay ? <>da {planBGoes(pb)}</> : <>{pb.label} går kl. {t(pb.depMs)}</>}</>
                           : <>. Mister du det, {planBGoes(pb)}</>}, og da er du fremme ca. {t(pb.arrMs)}
                         {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
                       </p>
