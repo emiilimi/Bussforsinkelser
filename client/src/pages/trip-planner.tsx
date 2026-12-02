@@ -20,7 +20,7 @@ import {
   Navigation, Search, Clock, ArrowRight, AlertTriangle, CheckCircle,
   ArrowDown, ChevronDown, ChevronUp, Footprints, Bus, Train, Ship, TramFront,
   Accessibility, ArrowDownUp, ArrowUpDown, Calendar,
-  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X,
+  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X, Flag,
 } from "lucide-react";
 import { BusLoading } from "@/components/bus-loading";
 import { SectionLabel, StopRow } from "@/components/stop-picker";
@@ -444,6 +444,9 @@ type P80Report = {
   pOnTime?: Record<Certainty, number> | null;
   /** Median ankomst — ventetiden i beslutningsregelen. */
   medianMs?: number | null;
+  /** Poengsummen på kortet: P(fremme høyst ON_SCHEDULE_SLACK_MIN etter
+   *  tiden kortet viser), byttene regnet med (null = ukjent). */
+  pInRute?: number | null;
   /** Svaret avhenger av hva som skjer om du mister et bytte → hent plan B. */
   wantsPlanB?: boolean;
   /** Byttet er ukjent og regnet som «du mister det» (verste fall, med plan B). */
@@ -495,7 +498,7 @@ function leaveMs(p: TripPattern, r: P80Report | undefined, certainty: Certainty)
 /** Alt i rapporten som kan endre anbefalingen — for å se om en ny rapport er lik den gamle. */
 function reportKey(r: P80Report): string {
   return [
-    r.pending, r.arrivalMs, r.beyond, r.p95ArrivalMs, r.pMakeAll, r.medianMs,
+    r.pending, r.arrivalMs, r.beyond, r.p95ArrivalMs, r.pMakeAll, r.medianMs, r.pInRute,
     r.pOnTime ? `${r.pOnTime.normal}/${r.pOnTime.high}` : "",
     r.wantsPlanB, r.assumedMiss, r.hasPlanB, r.noData,
     (r.missing ?? []).join(";"), (r.byType ?? []).join(";"), (r.references ?? []).map((x) => x.name).join(";"),
@@ -664,6 +667,77 @@ function TipBadge({ className, tip, children }: { className: string; tip: React.
         {children}
       </button>
     </TapTip>
+  );
+}
+
+/**
+ * Poengsummen på reisekortene (Emilie 2026-12-02): «N av 10» dager du er
+ * fremme høyst så mange minutter etter tiden kortet viser, med risikoen for å
+ * miste byttene regnet inn. Ved «Fremme kl.»-søk viser kortet i stedet hvor
+ * ofte du er fremme før fristen — det er det anbefalingen velger etter, og
+ * to ulike tall ville gitt et anbefalt kort med lavere poeng enn naboen.
+ */
+const ON_SCHEDULE_SLACK_MIN = 2;
+
+/** «N av 10» — 10 først fra 97,5 %, så 10 av 10 ikke lover mer enn tallet tåler. */
+function scoreTenths(p: number): number {
+  return Math.min(10, Math.max(0, Math.floor(p * 10 + 0.25)));
+}
+
+/** Klokkeslett som på Entur: sanntid i rødt og rutetiden strøket, når de er ulike. */
+function LegTime({ expected, aimed, strong = false }: { expected: string; aimed?: string; strong?: boolean }) {
+  const diff = aimed ? Math.round((new Date(expected).getTime() - new Date(aimed).getTime()) / 60000) : 0;
+  const base = cn("font-mono leading-tight tabular-nums", strong ? "text-[15px] font-bold" : "text-[13px]");
+  if (!aimed || diff === 0) return <span className={base}>{formatTime(expected)}</span>;
+  return (
+    <span className="flex flex-col items-start">
+      <span className={cn(base, "text-red-700 dark:text-red-400")}>{formatTime(expected)}</span>
+      <span className="font-mono text-[11px] leading-tight text-muted-foreground line-through" aria-label={`rutetid ${formatTime(aimed)}`}>
+        {formatTime(aimed)}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Reisen som én linje, etter Entur sine resultatkort: linjebrikker med
+ * avgangstid under, prikket strek fram til et flagg med ankomsttiden.
+ * Gange vises bare når den tar minst 3 min.
+ */
+function TripTimeline({ pattern }: { pattern: TripPattern }) {
+  const items = pattern.legs.filter((l) => l.mode !== "foot" || (l.duration ?? 0) >= 180);
+  const firstTransit = pattern.legs.find((l) => l.mode !== "foot");
+  const dash = "mt-[11px] border-t-2 border-dotted border-muted-foreground/40";
+  return (
+    <div className="flex flex-wrap items-start gap-y-2">
+      <span className="sr-only">
+        Avgang {formatTime(pattern.expectedStartTime)}, fremme {formatTime(pattern.expectedEndTime)}.
+      </span>
+      {items.map((leg, k) => (
+        <Fragment key={k}>
+          {k > 0 && <span aria-hidden className={cn(dash, "w-2 sm:w-3 mx-0.5")} />}
+          {leg.mode === "foot" ? (
+            <span className="flex h-[22px] items-center gap-0.5 text-xs text-muted-foreground" title="Gange">
+              <Footprints className="h-3.5 w-3.5" aria-label="Gange" />
+              {Math.round((leg.duration ?? 0) / 60)} min
+            </span>
+          ) : (
+            <span className="flex flex-col items-start gap-1">
+              <span className="inline-flex h-[22px] items-center gap-1 rounded-[3px] bg-foreground text-background px-1.5 text-[13px] font-bold leading-none">
+                <ModeIcon mode={leg.mode} className="h-3.5 w-3.5" />
+                {leg.line?.publicCode || modeLabel(leg.mode)}
+              </span>
+              <LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong={leg === firstTransit} />
+            </span>
+          )}
+        </Fragment>
+      ))}
+      <span aria-hidden className={cn(dash, "flex-1 min-w-4 mx-1")} />
+      <span className="flex flex-col items-end gap-1 ml-auto">
+        <span className="flex h-[22px] items-center"><Flag className="h-4 w-4" aria-label="Fremme" /></span>
+        <LegTime expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />
+      </span>
+    </div>
   );
 }
 
@@ -3179,6 +3253,11 @@ function TripCard({
       ? { normal: mixtureCdf(mixN, dlMin), high: mixtureCdf(mixH, dlMin) }
       : null;
 
+    // Poengsummen på kortet: fremme høyst ON_SCHEDULE_SLACK_MIN etter tiden
+    // kortet viser (Entur sin ankomst), byttene og reserven regnet med. Ukjent
+    // bytte uten reserve gir ingen poengsum — da ville den lovet for mye.
+    const pInRute = mixN && !p80Unadjusted ? mixtureCdf(mixN, ON_SCHEDULE_SLACK_MIN) : null;
+
     // Plan B trengs når byttet kan ryke så ofte at det betyr noe for svaret.
     const pmUsed = certainty === "high" ? pMakeLo : pMakeAll;
     const wantsPlanB = !p80Pending && transferAnalysis.hasTransfers && planBInfo === undefined
@@ -3187,7 +3266,7 @@ function TripCard({
     return {
       estDeparture, estArrival, p80, p80Min, p95Min, medianMin, depResult, arrResult: lastArrResult,
       p80BeyondPlanA, p80ViaPlanB, p80Pending, p80Unadjusted, pMakeAll, p80Level: level,
-      pOnTime, wantsPlanB, assumedMiss, missing, byType, noData, references, boardBuffer, earlyShare, boardLabel,
+      pOnTime, pInRute, wantsPlanB, assumedMiss, missing, byType, noData, references, boardBuffer, earlyShare, boardLabel,
       boardLive: !!firstTransit && isLive(firstTransit),
     };
   }, [pattern, duckStats, legTimes, transferAnalysis, gapMap, planBInfo, deadlineMs, certainty, legTimesLocal]);
@@ -3218,6 +3297,7 @@ function TripCard({
       p95ArrivalMs: reportP95Ms,
       pMakeAll: estimatedTimes.pMakeAll,
       pOnTime: estimatedTimes.pOnTime,
+      pInRute: estimatedTimes.pInRute,
       medianMs: reportMedianMs,
       wantsPlanB: estimatedTimes.wantsPlanB,
       assumedMiss: estimatedTimes.assumedMiss,
@@ -3234,7 +3314,7 @@ function TripCard({
     // pOnTime/missing/references er nye objekter hver gang — nøklene over er stabile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [estimatedTimes.p80Pending, estimatedTimes.p80BeyondPlanA, reportArrivalMs, reportP95Ms, reportMedianMs,
-      estimatedTimes.pMakeAll, estimatedTimes.wantsPlanB, estimatedTimes.assumedMiss, pOnTimeKey, missingKey, refsKey, duckStats,
+      estimatedTimes.pMakeAll, estimatedTimes.pInRute, estimatedTimes.wantsPlanB, estimatedTimes.assumedMiss, pOnTimeKey, missingKey, refsKey, duckStats,
       planBInfo, estimatedTimes.boardBuffer.normal, estimatedTimes.boardBuffer.high, estimatedTimes.earlyShare,
       estimatedTimes.boardLabel, estimatedTimes.boardLive, estimatedTimes.noData]);
 
@@ -3247,16 +3327,9 @@ function TripCard({
         onClick={onToggleExpanded}
       >
         {simple ? (() => {
-          // Enkel visning: klokkeslett, reisetid og ÉN setning om hvor sikkert
-          // det er — ingen P80/prosent. Tallene ligger i det utvidede kortet.
-          const arrMs = certainty === "high" ? reportP95Ms : reportArrivalMs;
-          const arrTxt = arrMs != null ? formatTime(new Date(arrMs).toISOString()) : null;
-          const how = certainty === "high" ? "nesten alltid" : "fire av fem dager";
-          const tw = transferAnalysis.hasTransfers && transferAnalysis.overallProb >= 0
-            ? transferWords(transferAnalysis.overallProb)
-            : null;
-          // Én farget prikk foran teksten, som på en avgangstavle — ikke
-          // pastellpiller (2026-11-29, «mindre KI-generert»).
+          // Enkel visning (2026-12-02, etter Entur sine resultatkort): hvor du
+          // går på, linjebrikkene med tider, og ÉN poengsum. Forklaringen ligger
+          // bak poengsummen (trykk), detaljene i det utvidede kortet.
           const dot = "inline-flex items-center gap-1.5 before:content-[''] before:size-2 before:rounded-full before:shrink-0";
           const toneCls = (t: "good" | "warn" | "bad") => cn(dot,
             t === "good"
@@ -3264,118 +3337,99 @@ function TripCard({
               : t === "warn"
                 ? "text-amber-900 dark:text-amber-300 before:bg-amber-500"
                 : "text-red-800 dark:text-red-300 before:bg-red-600");
-          const missCls = cn(dot, "text-amber-900 dark:text-amber-300 before:border-2 before:border-amber-500 underline decoration-dotted underline-offset-2");
-          // Mister du byttet oftere enn du rekker det, er reisen med neste
-          // avgang den realistiske: den vises som tidene, og den raskere
-          // nevnes som «med flaks» (Emilie 30.11: to merker som sa «ryker 5
-          // av 10» og «mister du byttet: fremme 10:52» var uoversiktlig).
+          const missCls = cn(dot, "text-muted-foreground before:border-2 before:border-amber-500");
+          const t = (ms: number) => formatTime(new Date(ms).toISOString());
+          const firstTransit = pattern.legs.find((l) => l.mode !== "foot");
+          const boardFrom = firstTransit ? formatStopName(firstTransit.fromPlace.name ?? "") : null;
           const pMake = estimatedTimes.pMakeAll;
+          const tw = transferAnalysis.hasTransfers && transferAnalysis.overallProb >= 0
+            ? transferWords(transferAnalysis.overallProb)
+            : null;
           const likelyMiss = !!planBInfo && (estimatedTimes.assumedMiss || (pMake != null && pMake < LIKELY_MISS_BELOW));
-          const shownEndMs = likelyMiss ? planBInfo!.arrMs : new Date(pattern.expectedEndTime).getTime();
-          const shownDurSec = Math.round((shownEndMs - new Date(pattern.expectedStartTime).getTime()) / 1000);
-          const pbLate = !!planBInfo && deadlineMs != null && planBInfo.arrMs > deadlineMs;
-          const pbTip = planBInfo
-            ? `Mister du byttet, ${planBGoes(planBInfo)}${planBInfo.walk ? "" : " (rutetid)"}.`
-            : "";
-          return (
-            <div className="space-y-2">
-              {recommended && (
-                <div className="text-[11px] font-bold uppercase tracking-[0.1em] -mb-1">Anbefalt</div>
+          const endMs = new Date(pattern.expectedEndTime).getTime();
+          const byDeadline = deadlineMs != null;
+          const p = byDeadline
+            ? estimatedTimes.pOnTime?.[certainty] ?? null
+            : estimatedTimes.pInRute;
+          const n = p != null ? scoreTenths(p) : null;
+          const tone = n == null ? "good" : n >= 8 ? "good" : n >= 5 ? "warn" : "bad";
+          const otherMissing = estimatedTimes.missing.filter((m) => !m.startsWith("byttet"));
+          // Alt som før sto som egne merker, samlet i forklaringen bak tallet.
+          const tip = (
+            <span className="space-y-1.5 block">
+              <span className="block">
+                {byDeadline
+                  ? <>Fremme før {t(deadlineMs!)} ca. <strong>{n} av 10</strong> dager.</>
+                  : <>Fremme senest {t(endMs + ON_SCHEDULE_SLACK_MIN * 60000)} – høyst {ON_SCHEDULE_SLACK_MIN} min etter tiden på kortet – ca. <strong>{n} av 10</strong> dager.</>}
+                {" "}Basert på hvordan de samme avgangene har gått de siste ukene{tw ? ", og byttene er regnet med" : ""}.
+              </span>
+              {tw && pMake != null && (
+                <span className="block">{tw.text}. {transferBasisTitle(transferAnalysis.transfers)}</span>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-1.5 font-mono whitespace-nowrap">
-                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(pattern.expectedStartTime)}</span>
-                  <span className="text-xl text-muted-foreground" aria-label="til">–</span>
-                  <span className="text-2xl font-bold tracking-[-0.02em]">{formatTime(new Date(shownEndMs).toISOString())}</span>
-                  <span className="text-sm text-muted-foreground ml-1.5">{formatDuration(shownDurSec)}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {expanded
-                    ? <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                    : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-                </div>
+              {planBInfo && (
+                <span className="block">
+                  Mister du byttet, {planBGoes(planBInfo)}{planBInfo.walk ? "" : " (rutetid)"}.
+                  {likelyMiss && risky && pMake != null && pMake >= 0.05 && <> Rekker du det, er du fremme {t(endMs)}.</>}
+                </span>
+              )}
+              {estimatedTimes.byType.length > 0 && (
+                <span className="block">Anslått ut fra lignende linjer (vi har ingen målinger): {estimatedTimes.byType.join(", ")}.</span>
+              )}
+              {estimatedTimes.references.map((r) => (
+                <span key={r.name} className="block">{referenceSentence(r)}</span>
+              ))}
+            </span>
+          );
+          return (
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                <span className="min-w-0 truncate">
+                  {recommended && (
+                    <strong className="mr-2 text-[11px] uppercase tracking-[0.1em]">Anbefalt</strong>
+                  )}
+                  {boardFrom && <><span className="text-muted-foreground">Fra </span><span className="font-semibold">{boardFrom}</span></>}
+                </span>
+                <span className="shrink-0 text-muted-foreground">{formatDuration(pattern.duration)}</span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-                {isWalkOnlyPattern(pattern) ? (
-                  <span className={cn(toneCls("good"))}>Bare gange</span>
-                ) : estimatedTimes.p80Pending || !duckStats ? (
-                  <span className="text-muted-foreground inline-flex items-center gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" /> Sjekker hvor ofte den holder …
-                  </span>
-                ) : estimatedTimes.noData && estimatedTimes.byType.length === 0 ? (
-                  <span className="text-muted-foreground">
-                    {deadlineMs != null && new Date(pattern.expectedEndTime).getTime() <= deadlineMs
-                      ? <>Fremme før {formatTime(new Date(deadlineMs).toISOString())} etter rutetiden – vi vet ikke hvor ofte</>
-                      : <>Etter rutetiden – vi vet ikke hvor ofte den holder</>}
-                  </span>
-                ) : deadlineMs != null && estimatedTimes.pOnTime ? (() => {
-                  // «Fremme kl.»: hvor ofte du er fremme før fristen, i ord.
-                  const p = estimatedTimes.pOnTime[certainty];
-                  const tone = p >= ON_TIME_TARGET[certainty] ? "good" : p >= LIKELY_MISS_BELOW ? "warn" : "bad";
-                  return (
-                    <span className={toneCls(tone)}>
-                      Fremme før {formatTime(new Date(deadlineMs).toISOString())} {frequencyWords(p)}
+              <TripTimeline pattern={pattern} />
+              <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-[13px]">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  {isWalkOnlyPattern(pattern) ? (
+                    <span className={toneCls("good")}>Bare gange</span>
+                  ) : estimatedTimes.p80Pending || !duckStats ? (
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Regner …
                     </span>
-                  );
-                })() : arrTxt ? (
-                  <span className="text-foreground/80">Fremme innen <strong className="font-mono">{arrTxt}</strong> {how}</span>
-                ) : estimatedTimes.p80BeyondPlanA || (certainty === "high" && reportArrivalMs != null) ? (
-                  <span className={cn(toneCls("bad"))}>Usikker – byttet ryker for ofte</span>
-                ) : (
-                  <span className="text-muted-foreground">Vi vet ikke hvor ofte den holder – tidene er rutetider</span>
-                )}
-                {likelyMiss ? (
-                  // Tidene over er med neste avgang; den raskere er bonusen —
-                  // nevnes bare for dem som har slått på «knappe bytter».
-                  risky && (pMake == null || pMake >= 0.05) ? (
+                  ) : estimatedTimes.noData && estimatedTimes.byType.length === 0 ? (
                     <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
-                      tip={`${pbTip} Tidene over regner med den. ${pMake == null ? "Vi har ikke data om byttet." : transferBasisTitle(transferAnalysis.transfers)}`}>
-                      Med flaks fremme {formatTime(pattern.expectedEndTime)}
-                      {pMake != null ? ` – rekker byttet ca. ${Math.max(1, Math.round(pMake * 10))} av 10 dager` : " – vi har ikke data om byttet"}
+                      tip="Vi har ingen målinger av denne strekningen. Tidene er rutetidene fra Entur.">
+                      Vi vet ikke hvor ofte den holder
                     </TipBadge>
-                  ) : null
-                ) : tw && pMake != null && planBInfo && tw.tone !== "good" ? (
-                  // Risiko og konsekvens i ÉN linje, ikke to merker.
-                  <TipBadge className={cn(toneCls(pbLate ? "bad" : "warn"), "underline decoration-dotted underline-offset-2")}
-                    tip={`${pbTip} ${transferBasisTitle(transferAnalysis.transfers)}`}>
-                    {tw.text.replace(/^Stramt bytte – ryker/, "Byttet ryker")} – da fremme {formatTime(new Date(planBInfo.arrMs).toISOString())}
-                  </TipBadge>
-                ) : tw && pMake != null ? (
-                  <TipBadge className={cn(toneCls(tw.tone), "underline decoration-dotted underline-offset-2")} tip={transferBasisTitle(transferAnalysis.transfers)}>
-                    {/* Ingen «(anslått)» her (Emilie 30.11: utydelig) — hva tallet
-                        bygger på står i forklaringen man får ved å trykke. */}
-                    {tw.text}
-                  </TipBadge>
-                ) : null}
-                {!likelyMiss && tw && pMake != null && <ThinDataTip transfers={transferAnalysis.transfers} />}
-                {estimatedTimes.pMakeAll == null && !likelyMiss && transferAnalysis.hasTransfers && gapMap && (
-                  <TipBadge className={missCls} tip="Vi har verken målinger av byttet eller av linjen du kommer med. Regnet som om du mister det, når vi vet når neste avgang går.">
-                    Mangler data om byttet
-                  </TipBadge>
-                )}
-                {estimatedTimes.byType.length > 0 && (
-                  <TipBadge className="text-muted-foreground underline decoration-dotted underline-offset-2"
-                    tip="Vi har ingen målinger for denne linja. Tallene er anslått ut fra hvor forsinket linjer av samme type og omtrent samme lengde pleier å være.">
-                    Anslått: {estimatedTimes.byType.join(", ")}
-                  </TipBadge>
-                )}
-                {estimatedTimes.missing.filter((m) => !m.startsWith("byttet")).length > 0 && (
-                  <TipBadge className={missCls} tip="Ingen sanntidsdata for denne strekningen. Den regnes etter rutetiden fra Entur, uten forsinkelse.">
-                    Mangler data: {estimatedTimes.missing.filter((m) => !m.startsWith("byttet")).join(", ")}
-                  </TipBadge>
-                )}
-                {estimatedTimes.references.map((r) => (
-                  <TipBadge
-                    key={r.name} className="text-muted-foreground underline decoration-dotted underline-offset-2" tip={referenceSentence(r)}>
-                    {r.name}: tall fra {r.source.split(",")[0]}
-                  </TipBadge>
-                ))}
-                {planBInfo && !likelyMiss && !tw && (
-                  <TipBadge className={cn("underline decoration-dotted underline-offset-2", toneCls(pbLate ? "warn" : "good"))} tip={pbTip}>
-                    Mister du byttet: fremme ca. {formatTime(new Date(planBInfo.arrMs).toISOString())}
-                  </TipBadge>
-                )}
-                {twin && <TwinLines twin={twin} />}
+                  ) : n != null ? (
+                    <TipBadge className={cn(toneCls(tone), "whitespace-nowrap")} tip={tip}>
+                      <span><strong className="font-bold">{n} av 10</strong> dager {byDeadline ? `før ${t(deadlineMs!)}` : "i rute"}</span>
+                    </TipBadge>
+                  ) : (
+                    <TipBadge className={missCls} tip="Vi mangler data om byttet og vet ikke når neste avgang går, så vi kan ikke si hvor ofte reisen holder.">
+                      Mangler data om byttet
+                    </TipBadge>
+                  )}
+                  {n != null && !estimatedTimes.p80Pending && <ThinDataTip transfers={transferAnalysis.transfers} />}
+                  {/* Høyst én kort merknad i tillegg til tallet. */}
+                  {n != null && !estimatedTimes.p80Pending && duckStats && (
+                    likelyMiss && planBInfo ? (
+                      <span className="text-amber-900 dark:text-amber-300">Byttet ryker ofte – regn med {t(planBInfo.arrMs)}</span>
+                    ) : estimatedTimes.pMakeAll == null && transferAnalysis.hasTransfers && gapMap ? (
+                      <span className={missCls}>Mangler data om byttet</span>
+                    ) : otherMissing.length > 0 ? (
+                      <span className={missCls}>Mangler data: {otherMissing.join(", ")}</span>
+                    ) : null
+                  )}
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-muted-foreground">
+                  {expanded ? "Skjul" : "Detaljer"}
+                  {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </span>
               </div>
             </div>
           );
@@ -3514,8 +3568,8 @@ function TripCard({
         </div>
           </>
         )}
-        {/* Compact line summary with mode icons */}
-        <div className="flex flex-wrap gap-1.5 mt-2">
+        {/* Compact line summary with mode icons (enkel visning: TripTimeline) */}
+        {!simple && <div className="flex flex-wrap gap-1.5 mt-2">
           {pattern.legs.map((leg, i) => (
             <span key={i} className="inline-flex items-center gap-1">
               {/* Linjenummer som på fronten av bussen: fylt merke. Gange i
@@ -3532,7 +3586,7 @@ function TripCard({
               {leg.mode !== "foot" && <LegCrowdBadge leg={leg} compact />}
             </span>
           ))}
-        </div>
+        </div>}
         {/* Full visning: variantene som er slått sammen inn i dette kortet. */}
         {!simple && twin && (
           <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs">
@@ -3543,6 +3597,9 @@ function TripCard({
 
       {expanded && (
         <CardContent className="pt-0 space-y-3">
+          {simple && twin && (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs"><TwinLines twin={twin} /></div>
+          )}
           {pattern.legs.map((leg, legIdx) => {
             const lineRef = leg.line?.id ?? "";
             const hasDelayData = MODES_WITH_DELAY_DATA.has(leg.mode) && !!lineRef;
@@ -4518,7 +4575,7 @@ export default function TripPlanner() {
         return {
           dep: hhmm(p.expectedStartTime), arr: hhmm(p.expectedEndTime),
           lines: p.legs.filter((l) => l.mode !== "foot").map((l) => l.line?.publicCode ?? l.mode).join(" → "),
-          pOnTime: r?.pOnTime ?? null, pMake: r?.pMakeAll ?? null, missing: r?.missing ?? [],
+          pOnTime: r?.pOnTime ?? null, pInRute: r?.pInRute ?? null, pMake: r?.pMakeAll ?? null, missing: r?.missing ?? [],
           noData: !!r?.noData, legs: legsOf(p),
         };
       }),

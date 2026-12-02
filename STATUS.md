@@ -3,7 +3,36 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-01
+**Sist oppdatert**: 2026-12-02
+
+## Endringslogg — 2026-12-02: reisekort som hos Entur, med poengsum
+
+Emilie: «det er komplett overveldende med så mye tekst når man skal vurdere
+forslagene». Kortene i enkel visning følger nå Entur sine resultatkort:
+«Fra <påstigning>» og reisetid øverst, linjebrikker (svarte, vår stil) med
+avgangstid under, prikket strek til et flagg med ankomsttiden. Sanntid som
+avviker fra rutetiden vises rød med rutetiden strøket. Gange ≥ 3 min vises
+som «N min». Under streken står ÉN poengsum og høyst én kort merknad.
+
+**Poengsummen** (`TripCard`, `ON_SCHEDULE_SLACK_MIN` = 2): «N av 10 dager i
+rute» = P(fremme høyst 2 min etter ankomsttiden på kortet), med risikoen for å
+miste byttene og reserven regnet inn (`mixtureCdf(mixN, 2)`). Ved «Fremme
+kl.»-søk viser kortet i stedet «N av 10 dager før 12:00» (`pOnTime`), fordi
+anbefalingen velger etter det — med to ulike tall kunne det anbefalte kortet
+fått lavere poeng enn naboen. «N» = `floor(10p + 0,25)`, så 10 av 10 krever
+97,5 %. Prikkfarge: ≥ 8 grønn, 5–7 gul, ≤ 4 rød. `pInRute` ligger i
+`P80Report` og i `__reiseDebug.candidates`.
+
+Det som før sto som egne merker (byttets risiko og grunnlag, plan B, «med
+flaks», anslått etter linjetype, Bybanen AS-tall) ligger i forklaringen bak
+tallet (trykk). Synlig merknad bare for: byttet ryker ofte (regn med plan B-
+tiden), mangler data om byttet, mangler data for en strekning. «Rekker du …»
+(sammenslåtte varianter) og belegg er flyttet inn i det utvidede kortet.
+Full visning er uendret. Det utvidede kortet er ikke gjort om ennå.
+
+Nytt verktøy: `node pipeline/usertest/shot.mjs "<url>" [ut.png] [--expand N]
+[--wide]` — skjermbilde av resultatlista i hodeløs Chrome på 375 px
+(nettleserpanelet klipper høyre kant ved mobilemulering).
 
 ## Endringslogg — 2026-12-01 (2): brukertest mot produksjon, reservens eget bytte
 
