@@ -16,10 +16,10 @@ som «N min». Under streken står ÉN poengsum og høyst én kort merknad.
 
 **Poengsummen** (`TripCard`, `ON_SCHEDULE_SLACK_MIN` = 2): «N av 10 dager i
 rute» = P(fremme høyst 2 min etter ankomsttiden på kortet), med risikoen for å
-miste byttene og reserven regnet inn (`mixtureCdf(mixN, 2)`). Ved «Fremme
-kl.»-søk viser kortet i stedet «N av 10 dager før 12:00» (`pOnTime`), fordi
-anbefalingen velger etter det — med to ulike tall kunne det anbefalte kortet
-fått lavere poeng enn naboen. «N» = `floor(10p + 0,25)`, så 10 av 10 krever
+miste byttene og reserven regnet inn (`mixtureCdf(mixN, 2)`). Samme tall
+uansett søketidspunkt, også ved «Fremme kl.» (Emilie: fristen styrer
+rekkefølgen og anbefalingen, ikke poengsummen — det anbefalte kortet kan
+derfor ha lavere tall enn et tidligere forslag). «N» = `floor(10p + 0,25)`, så 10 av 10 krever
 97,5 %. Prikkfarge: ≥ 8 grønn, 5–7 gul, ≤ 4 rød. `pInRute` ligger i
 `P80Report` og i `__reiseDebug.candidates`.
 

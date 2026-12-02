@@ -673,9 +673,8 @@ function TipBadge({ className, tip, children }: { className: string; tip: React.
 /**
  * Poengsummen på reisekortene (Emilie 2026-12-02): «N av 10» dager du er
  * fremme høyst så mange minutter etter tiden kortet viser, med risikoen for å
- * miste byttene regnet inn. Ved «Fremme kl.»-søk viser kortet i stedet hvor
- * ofte du er fremme før fristen — det er det anbefalingen velger etter, og
- * to ulike tall ville gitt et anbefalt kort med lavere poeng enn naboen.
+ * miste byttene regnet inn. Uavhengig av søketidspunktet — også ved «Fremme
+ * kl.» (Emilie 2.12: fristen styrer rekkefølgen og anbefalingen, ikke tallet).
  */
 const ON_SCHEDULE_SLACK_MIN = 2;
 
@@ -686,9 +685,10 @@ function scoreTenths(p: number): number {
 
 /** Klokkeslett som på Entur: sanntid i rødt og rutetiden strøket, når de er ulike. */
 function LegTime({ expected, aimed, strong = false }: { expected: string; aimed?: string; strong?: boolean }) {
-  const diff = aimed ? Math.round((new Date(expected).getTime() - new Date(aimed).getTime()) / 60000) : 0;
   const base = cn("font-mono leading-tight tabular-nums", strong ? "text-[15px] font-bold" : "text-[13px]");
-  if (!aimed || diff === 0) return <span className={base}>{formatTime(expected)}</span>;
+  // Sammenlign klokkeslettene slik de vises — sekunder fra hverandre ga
+  // «11:00» i rødt over en strøket «11:00».
+  if (!aimed || formatTime(aimed) === formatTime(expected)) return <span className={base}>{formatTime(expected)}</span>;
   return (
     <span className="flex flex-col items-start">
       <span className={cn(base, "text-red-700 dark:text-red-400")}>{formatTime(expected)}</span>
@@ -3347,10 +3347,9 @@ function TripCard({
             : null;
           const likelyMiss = !!planBInfo && (estimatedTimes.assumedMiss || (pMake != null && pMake < LIKELY_MISS_BELOW));
           const endMs = new Date(pattern.expectedEndTime).getTime();
-          const byDeadline = deadlineMs != null;
-          const p = byDeadline
-            ? estimatedTimes.pOnTime?.[certainty] ?? null
-            : estimatedTimes.pInRute;
+          // Samme tall uansett søketidspunkt (Emilie 2.12): fristen styrer
+          // rekkefølgen og anbefalingen, ikke poengsummen.
+          const p = estimatedTimes.pInRute;
           const n = p != null ? scoreTenths(p) : null;
           const tone = n == null ? "good" : n >= 8 ? "good" : n >= 5 ? "warn" : "bad";
           const otherMissing = estimatedTimes.missing.filter((m) => !m.startsWith("byttet"));
@@ -3358,9 +3357,7 @@ function TripCard({
           const tip = (
             <span className="space-y-1.5 block">
               <span className="block">
-                {byDeadline
-                  ? <>Fremme før {t(deadlineMs!)} ca. <strong>{n} av 10</strong> dager.</>
-                  : <>Fremme senest {t(endMs + ON_SCHEDULE_SLACK_MIN * 60000)} – høyst {ON_SCHEDULE_SLACK_MIN} min etter tiden på kortet – ca. <strong>{n} av 10</strong> dager.</>}
+                Fremme senest {t(endMs + ON_SCHEDULE_SLACK_MIN * 60000)} – høyst {ON_SCHEDULE_SLACK_MIN} min etter tiden på kortet – ca. <strong>{n} av 10</strong> dager.
                 {" "}Basert på hvordan de samme avgangene har gått de siste ukene{tw ? ", og byttene er regnet med" : ""}.
               </span>
               {tw && pMake != null && (
@@ -3407,7 +3404,7 @@ function TripCard({
                     </TipBadge>
                   ) : n != null ? (
                     <TipBadge className={cn(toneCls(tone), "whitespace-nowrap")} tip={tip}>
-                      <span><strong className="font-bold">{n} av 10</strong> dager {byDeadline ? `før ${t(deadlineMs!)}` : "i rute"}</span>
+                      <span><strong className="font-bold">{n} av 10</strong> dager i rute</span>
                     </TipBadge>
                   ) : (
                     <TipBadge className={missCls} tip="Vi mangler data om byttet og vet ikke når neste avgang går, så vi kan ikke si hvor ofte reisen holder.">
