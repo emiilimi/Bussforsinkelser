@@ -78,6 +78,8 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
 | 64 | Svalbard lufthavn → Oslo S: ingen forslag — Entur har ingen reiser derfra heller. 404-siden mangler menyen. Søket «Bryggen» gir to like «Bryggen, Bergen». | Søk / 404 | lav prioritet |
 | 65 | Lyderhornsveien → Øvsttun (Emilie 2.12), forslag 2 utvidet: det er uklart at du rekker 70-bussen selv om sanntid sier den er 10 min sen ved avgang, og hvordan «P80 fremme Øvsttun» blir 11:41. Uklart også hvor «5 av 10 dager i rute» kommer fra når røde tall viser P80 og sanntid kommer i tillegg — tre slags tider i samme kort. | Reisekort (utvidet) | ⏳ kommentar — tas med når det utvidede kortet gjøres om til tidslinje |
 | 66 | Samme reise, 20 → 610 på Hopstangen: rekker du ikke 610, blir man heller sittende på 20 til Nesttun (gange 29 min mot 37 fra Hopstangen, eller 70 kl. 13:51 med god margin). Plan B søkes bare fra byttestoppet etter at bussen din har gått, så «bli sittende» kommer aldri med — Entur viser i stedet NESTE 20 (13:49). | Plan B | ⏳ forslag til Emilie: søk plan B også fra stoppet der bussen din kommer nærmest målet |
+| 67 | 6 → 1 → 71 (Emilie 2.12): plan B for byttet til Bybanen var 1 18:00 → 70 (fremme 18:41). Fanget ikke at neste bane rekker 71, eller at du kan ta neste bane og gå fra Nesttun. | Plan B | ✅ neste avgang av samme linje først; går fra der den ryker (17:10 + gange fra Nesttun: 18:01) |
+| 68 | Overgangsanalysen regnet «rekker byttet» med 2 min margin; 1 min holder. | Overgang | ✅ `TRANSFER_MARGIN_MIN = 1` |
 | 12 | Full visning: forklaringsboksen nederst snakker om «Parquet (ZSTD)», «DuckDB-WASM», «89. persentil» — teknisk for vanlige brukere. | Full visning | 🟡 C — greit for fornerder.sentur.no? |
 
 ## Trenger Emilies beslutning

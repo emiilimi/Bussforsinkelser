@@ -852,7 +852,7 @@ export default function Methodology() {
               where={[
                 ["D", "historiske dager der BEGGE avgangene faktisk gikk"],
                 ["gap_d", "faktisk avgang − faktisk ankomst, den dagen"],
-                ["margin", "2 min som standard; din egen verdi hvis du endrer den"],
+                ["margin", "1 min: du må være på holdeplassen minst ett minutt før bussen går"],
               ]}
             >
               Ren opptelling, ikke en modell: vi antar ingen fordeling, teller bare
@@ -1342,7 +1342,7 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <>
           <p>Hos Entur er et bytte enten mulig eller ikke: det må være minst 2 min ekstra i tillegg
             til gangtiden. Vi teller i stedet dagene der den faktiske ankomsten og den faktiske
-            avgangen ga deg nok tid.</p>
+            avgangen ga deg gangtiden pluss 1 minutt.</p>
           <p>Har vi sett de to avgangene dine bare få dager, blir en ren opptelling for usikker
             (1 av 1 dag er «100 %»). Da blander vi inn et bredere utvalg: nærmeste avgang av hver
             linje samme dag, innen en time. Som regel er det dine egne avganger, men utvalget tar

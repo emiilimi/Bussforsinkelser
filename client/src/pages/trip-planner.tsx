@@ -229,6 +229,10 @@ const MODE_ICONS: Record<string, typeof Bus> = {
 // sikkerhetsmargin for å komme seg av bussen og i gang.
 const SPRINT_MARGIN_SEC = 10;
 const SPRINT_MARGIN_MIN = SPRINT_MARGIN_SEC / 60;
+/** «Rekker byttet» = fremme minst så mange minutter utover gangtiden før neste
+ *  avgang. Var 2 min fram til 2026-12-02; Emilie: «trenger bare være 1 min».
+ *  Brukes i prosenten på kortet, poengsummen, P80 og plan B. */
+const TRANSFER_MARGIN_MIN = 1;
 
 // ---------------------------------------------------------------------------
 // DuckDB helpers
@@ -741,6 +745,49 @@ function TripTimeline({ pattern }: { pattern: TripPattern }) {
   );
 }
 
+/**
+ * Én rad i den loddrette tidslinjen (utvidet kort, enkel visning — som hos
+ * Entur): tid til venstre, en strek med prikk i midten, innhold til høyre.
+ * Streken over og under prikken styres hver for seg: hel = du sitter på,
+ * prikket = gange eller bytte.
+ */
+type RailStyle = "solid" | "dotted" | null;
+function TLRow({
+  time,
+  above = null,
+  below = null,
+  dot = null,
+  compact = false,
+  children,
+}: {
+  time?: React.ReactNode;
+  above?: RailStyle;
+  below?: RailStyle;
+  dot?: "stop" | "small" | "flag" | null;
+  compact?: boolean;
+  children?: React.ReactNode;
+}) {
+  const seg = (st: RailStyle) =>
+    st === "solid" ? "w-[3px] bg-foreground" : "w-0 border-l-2 border-dotted border-muted-foreground/50";
+  return (
+    <div className="flex gap-2">
+      <div className="w-12 shrink-0">{time}</div>
+      <div className="relative w-4 shrink-0" aria-hidden>
+        {above && <span className={cn("absolute left-1/2 top-0 h-[10px] -translate-x-1/2", seg(above))} />}
+        {below && <span className={cn("absolute left-1/2 top-[10px] bottom-0 -translate-x-1/2", seg(below))} />}
+        {dot === "stop" && (
+          <span className="absolute left-1/2 top-[10px] size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-foreground bg-background" />
+        )}
+        {dot === "small" && (
+          <span className="absolute left-1/2 top-[8px] size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-foreground bg-background" />
+        )}
+        {dot === "flag" && <Flag className="absolute left-1/2 top-[2px] h-4 w-4 -translate-x-1/2 bg-background" />}
+      </div>
+      <div className={cn("min-w-0 flex-1", compact ? "pb-1" : "pb-3")}>{children}</div>
+    </div>
+  );
+}
+
 /** Andre varianter av samme reise, slått sammen inn i dette kortet. */
 function TwinLines({ twin }: { twin: TwinInfo }) {
   const faster = twin.others.filter((o) => o.arrMs < twin.arrMs - 60_000)
@@ -1246,8 +1293,8 @@ async function planMakeProb(
     } catch { /* ignorér — behandles som manglende data */ }
     if (gaps.length > 0) {
       // Samme samlede estimat som hovedplanen (se shrunkProb)
-      // +2 min som hovedplanens «Rekker du byttet» (probs.default)
-      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + 2);
+      // Samme margin som hovedplanens «Rekker du byttet» (probs.default)
+      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + TRANSFER_MARGIN_MIN);
       makeProb *= Math.max(0, p);
       daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
     }
@@ -1276,6 +1323,9 @@ function useFallbackChain(opts: {
   /** Avgangen du kan miste: plan B må gå ETTER denne (ellers er den plan A). */
   missedDepartureIso: string | null;
   missedSjId: string | null;
+  /** Plan A og legget du mister — for «neste avgang av samme linje». */
+  planA: TripPattern | null;
+  legBIdx: number;
   selectedModes: string[];
   walkSpeedKmh: number;
   transferMarginMin: number;
@@ -1285,7 +1335,7 @@ function useFallbackChain(opts: {
 }) {
   const {
     enabled, transferQuayId, destination, missProb, missArrivalIso,
-    missedDepartureIso, missedSjId,
+    missedDepartureIso, missedSjId, planA, legBIdx,
     selectedModes, walkSpeedKmh, transferMarginMin, duckReady, duckQuery,
     statsWindow,
   } = opts;
@@ -1298,6 +1348,7 @@ function useFallbackChain(opts: {
       missArrivalIso,
       missedDepartureIso,
       missedSjId,
+      legBIdx,
       missProb.toFixed(3),
       transferMarginMin,
       selectedModes.join(","),
@@ -1320,6 +1371,10 @@ function useFallbackChain(opts: {
       let searchFrom = new Date(
         Math.max(new Date(missArrivalIso!).getTime(), missedDepMs + 60_000),
       ).toISOString();
+      // Hvor du står når planen ryker. Har plan B selv et bytte som ryker,
+      // søkes neste plan derfra (Emilie 2.12: «går du fra Nesttun»), ikke fra
+      // det første byttestedet.
+      let originQuay = transferQuayId!;
       // SJ-ider som allerede er brukt (planen du mister + tidligere fallbacks)
       const usedSjIds = new Set<string>(missedSjId ? [missedSjId] : []);
 
@@ -1332,14 +1387,13 @@ function useFallbackChain(opts: {
       // tilgjengelige transportmidler (air) + directMode: foot gir ren gange
       // med reell gåruteberegning. Gange er tidsuavhengig, så vi henter én
       // gang og skyver tidene til hvert søketidspunkt.
-      let walkTemplate: TripPattern | null = null;
-      let walkFetched = false;
-      const getWalkPattern = async (fromIso: string): Promise<TripPattern | null> => {
-        if (!walkFetched) {
-          walkFetched = true;
+      const walkTemplates = new Map<string, TripPattern | null>();
+      const getWalkPattern = async (fromIso: string, fromQuay: string = originQuay): Promise<TripPattern | null> => {
+        let walkTemplate = walkTemplates.get(fromQuay);
+        if (walkTemplate === undefined) {
           try {
             const res = await apiRequest("POST", "/api/trip", {
-              from: { place: transferQuayId },
+              from: { place: fromQuay },
               to: destination,
               when: fromIso,
               transportModes: ["air"],
@@ -1353,6 +1407,7 @@ function useFallbackChain(opts: {
           } catch {
             walkTemplate = null;
           }
+          walkTemplates.set(fromQuay, walkTemplate);
         }
         if (!walkTemplate) return null;
         const delta =
@@ -1373,7 +1428,7 @@ function useFallbackChain(opts: {
 
       for (let depth = 0; depth < FALLBACK_MAX_DEPTH && needProb >= FALLBACK_PROB_FLOOR; depth++) {
         const res = await apiRequest("POST", "/api/trip", {
-          from: { place: transferQuayId },
+          from: { place: originQuay },
           to: destination,
           when: searchFrom,
           transportModes: selectedModes.length > 0 ? selectedModes : undefined,
@@ -1394,10 +1449,23 @@ function useFallbackChain(opts: {
         const walkPattern =
           (usable.find(isWalkOnlyPattern) ?? null) || (await getWalkPattern(searchFrom));
         const busCandidates = usable.filter((p) => !isWalkOnlyPattern(p));
-        const busPattern =
+        let busPattern =
           busCandidates.find((p) => new Date(p.expectedStartTime).getTime() >= searchFromMs) ??
           busCandidates[0] ??
           null;
+        // Første plan B: neste avgang av samme linje, resten som før — når
+        // den er fremme minst like tidlig som det Entur foreslo.
+        if (depth === 0 && planA && legBIdx >= 0) {
+          const same = await nextSameLineCandidate(planA, legBIdx, async (leg) => {
+            const q = leg.toPlace.quay?.id;
+            const w = q ? await getWalkPattern(leg.expectedEndTime, q) : null;
+            return w?.legs ?? null;
+          }).catch(() => null);
+          const minute = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
+          if (same && (!busPattern || minute(same.expectedEndTime) <= minute(busPattern.expectedEndTime))) {
+            busPattern = same;
+          }
+        }
 
         // Er ren gange raskest? Da er den planen (deterministisk — ingen
         // videre kjede), men bussen vises fortsatt som alternativ for de som
@@ -1444,8 +1512,18 @@ function useFallbackChain(opts: {
           altOnly: false,
         });
         needProb = needProb * (1 - makeProb);
-        // Neste plan: første avgang etter denne planens avgang fra samme stopp
-        searchFrom = addMinutesToIso(busPattern.expectedStartTime, 1);
+        // Neste plan: har denne planen et bytte, søk fra byttestedet etter
+        // avgangen du da mister; ellers neste avgang fra samme stopp.
+        const tIdx = firstTransferLegIdx(busPattern);
+        const tQuay = tIdx >= 0 ? busPattern.legs[tIdx].fromPlace.quay?.id : undefined;
+        if (tQuay && makeProb < 1) {
+          originQuay = tQuay;
+          searchFrom = addMinutesToIso(busPattern.legs[tIdx].expectedStartTime, 1);
+          const sj = busPattern.legs[tIdx].serviceJourney?.id;
+          if (sj) usedSjIds.add(sj);
+        } else {
+          searchFrom = addMinutesToIso(busPattern.expectedStartTime, 1);
+        }
       }
       return steps;
     },
@@ -1945,6 +2023,87 @@ function StopSearch({
 // Per-leg alternative departures ("Bytt avgang" — som på entur.no)
 // ---------------------------------------------------------------------------
 
+/**
+ * Plan B «neste avgang av samme linje, resten av reisen som før» (Emilie
+ * 2.12, Lyderhornsveien → Øvsttun: mister du Bybanen 17:25, rekker neste bane
+ * fortsatt 71-bussen). Entur gir ikke det forslaget fra byttestedet — det
+ * ender med 13 min gange, og Entur foretrekker å vente en halvtime på 70 uten
+ * gange. Mønsteret starter på byttestedet (legget du mistet). Rekker neste
+ * avgang ikke et senere bytte, går du fra der du går av (`walkTail`) —
+ * «ta neste bane og gå fra Nesttun». Null når det heller ikke går.
+ */
+async function nextSameLineCandidate(
+  p: TripPattern,
+  legBIdx: number,
+  walkTail?: (leg: TripLeg) => Promise<TripLeg[] | null>,
+): Promise<TripPattern | null> {
+  const legB = p.legs[legBIdx];
+  const quay = legB?.fromPlace.quay?.id;
+  const lineRef = legB?.line?.id;
+  if (!quay || !lineRef) return null;
+  const missedMs = new Date(legB.expectedStartTime).getTime();
+  const url = `/api/departures/${encodeURIComponent(quay)}?startTime=${encodeURIComponent(
+    new Date(missedMs + 30_000).toISOString(),
+  )}&minutes=60&limit=40`;
+  const res = await apiRequest("GET", url);
+  const d = (await res.json()) as { departures?: AltDepartureRaw[] };
+  const next = (d.departures ?? [])
+    .filter((x) => x.lineRef === lineRef && !x.cancelled && x.serviceJourneyId !== legB.serviceJourney?.id)
+    .map((x) => ({ x, ms: new Date(x.expectedTime ?? x.aimedTime ?? "").getTime() }))
+    .filter(({ ms }) => Number.isFinite(ms) && ms > missedMs + 30_000)
+    .sort((a, b) => a.ms - b.ms)[0];
+  if (!next) return null;
+  const shifted = shiftPatternLeg(p, legBIdx, new Date(next.ms).toISOString(), next.x.serviceJourneyId);
+  let legs = shifted.legs.slice(legBIdx);
+  let walked = false;
+  // Rekker den resten? Hvert transit-legg må være fremme før neste går (+ gange).
+  outer: for (let i = 0; i < legs.length; i++) {
+    if (legs[i].mode === "foot") continue;
+    let walkSec = 0;
+    for (let j = i + 1; j < legs.length; j++) {
+      if (legs[j].mode === "foot") { walkSec += legs[j].duration ?? 0; continue; }
+      if (new Date(legs[i].expectedEndTime).getTime() + walkSec * 1000 > new Date(legs[j].expectedStartTime).getTime()) {
+        const tail = walkTail ? await walkTail(legs[i]) : null;
+        if (!tail || tail.length === 0) return null;
+        legs = [...legs.slice(0, i + 1), ...tail];
+        walked = true;
+        break outer;
+      }
+      break;
+    }
+  }
+  const startIso = legs[0].expectedStartTime;
+  const endIso = legs[legs.length - 1].expectedEndTime;
+  return {
+    ...shifted,
+    legs,
+    expectedStartTime: startIso,
+    expectedEndTime: endIso,
+    // Rutetidene er plan A sine — de gjelder ikke en annen avgang eller gange.
+    aimedStartTime: legs[0].aimedStartTime ?? startIso,
+    aimedEndTime: walked ? endIso : shifted.aimedEndTime,
+    duration: (new Date(endIso).getTime() - new Date(startIso).getTime()) / 1000,
+  };
+}
+
+/** Et gangstrekk som TripLeg, for reserver der bare tiden er kjent. */
+function walkLegFrom(leg: TripLeg, durMs: number, toName: string): TripLeg {
+  const end = new Date(new Date(leg.expectedEndTime).getTime() + durMs).toISOString();
+  return {
+    mode: "foot", transportSubmode: null,
+    fromPlace: leg.toPlace, toPlace: { name: toName, quay: null },
+    line: null,
+    expectedStartTime: leg.expectedEndTime, expectedEndTime: end,
+    aimedStartTime: leg.expectedEndTime, aimedEndTime: end,
+    duration: durMs / 1000, distance: 0, intermediateQuays: [], pointsOnLink: null, serviceJourney: null,
+  };
+}
+
+/** Første bytte i et reiseforslag: indeksen til legget du bytter TIL, eller -1. */
+function firstTransferLegIdx(p: TripPattern): number {
+  return transferTargetLegs(p)[0] ?? -1;
+}
+
 type AltDepartureRaw = {
   aimedTime: string | null;
   expectedTime: string | null;
@@ -2143,7 +2302,7 @@ type TransferInfo = {
     basis: TransferBasis;
     /** «Effektive dager» bak tallet — usikkerheten «Viktig avtale» bruker. */
     nEff: number;
-    /** Marginal-estimatet alene (2 min margin), null = ukjent. */
+    /** Marginal-estimatet alene (TRANSFER_MARGIN_MIN), null = ukjent. */
     pMarg: number | null;
     /** Kildebelagt linje på en av sidene av byttet. */
     reference: ReferenceReliability | null;
@@ -2200,9 +2359,8 @@ function TransferAnalysisDialog({
         {info.probs.default >= 0 && (info.model.basis === "marginal" || info.model.basis === "reference" || info.model.basis === "live") ? (
           <div className="flex flex-col gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">Rekker byttet (2 min margin):</span>
+              <span className="text-muted-foreground">Rekker byttet ({TRANSFER_MARGIN_MIN} min margin):</span>
               {probabilityBadge(info.probs.default)}
-              <span className="text-muted-foreground">· {transferMarginMin} min: {Math.round(info.probs.user * 100)} %</span>
             </div>
             {info.model.basis === "live" ? (
               <p className="text-[11px] leading-snug">
@@ -2255,8 +2413,7 @@ function TransferAnalysisDialog({
               </span>
 
               {([
-                [`Med ${transferMarginMin} min margin:`, "user"],
-                ["Med 2 min margin:", "default"],
+                [`Med ${TRANSFER_MARGIN_MIN} min margin:`, "default"],
                 [`Spurt (${sprintSpeedKmh.toFixed(1)} km/t + ${SPRINT_MARGIN_SEC} sek):`, "sprint"],
               ] as const).map(([label, key]) => (
                 <Fragment key={key}>
@@ -2283,7 +2440,7 @@ function TransferAnalysisDialog({
               treffer som regel din egen avgang, og gir mest ekstra data på dager din avgang ikke
               gikk. Merket på kortet og totalen bruker et <strong>veid snitt</strong>: dine{" "}
               {info.actual.days} dager teller fullt, de sammenlignbare som {POOL_PRIOR_DAYS} dager
-              {info.probs.default >= 0 && <> (med 2 min margin: {Math.round(info.probs.default * 100)} %)</>}.
+              {info.probs.default >= 0 && <> (med {TRANSFER_MARGIN_MIN} min margin: {Math.round(info.probs.default * 100)} %)</>}.
               Det traff bedre enn hvert av tallene alene i en test på historikken.
             </div>
 
@@ -2593,6 +2750,8 @@ function TransferFallbacks({
     missArrivalIso,
     missedDepartureIso: legB?.expectedStartTime ?? null,
     missedSjId: legB?.serviceJourney?.id ?? null,
+    planA: pattern,
+    legBIdx: legB ? pattern.legs.indexOf(legB) : -1,
     selectedModes,
     walkSpeedKmh,
     transferMarginMin,
@@ -2697,7 +2856,9 @@ function TransferFallbacks({
         {lead && <div className="text-xs text-muted-foreground">{lead}</div>}
         <TripTimeline pattern={step.pattern} />
         <div className="text-xs text-muted-foreground">
-          {step.isWalk ? `Gå ${walkMinutes} min` : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
+          {step.isWalk
+            ? `Gå ${walkMinutes} min fra ${formatStopName(step.pattern.legs[0]?.fromPlace.name ?? "")}`
+            : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
           {deltaMin > 0 && ` · ${deltaMin} min senere`}
           {!step.isWalk && step.makeProb < 1 && ` · byttet rekker du ${often(step.makeProb)}`}
         </div>
@@ -2724,7 +2885,7 @@ function TransferFallbacks({
   if (simple) {
     const first = chain[0]?.step;
     return (
-      <div className="ml-5 mt-1">
+      <div className="mt-1">
         <button
           type="button"
           className={cn(
@@ -3047,7 +3208,7 @@ function TripCard({
         const f = (buf: number) =>
           !hasDelayData || g.length === 0 ? -1 : probFromGaps(g, buf);
         return {
-          default: f(walkTime + 2),
+          default: f(walkTime + TRANSFER_MARGIN_MIN),
           user: f(walkTime + transferMarginMin),
           // Spurt: gangtiden skalert til spurt-tempo + 10 sek sikkerhetsmargin
           sprint: f(sprintWalkTime + SPRINT_MARGIN_MIN),
@@ -3081,7 +3242,7 @@ function TripCard({
         }
         return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
       };
-      const estDefault = estimate(walkTime + 2);
+      const estDefault = estimate(walkTime + TRANSFER_MARGIN_MIN);
       const combinedProbs: TransferProbs = {
         default: estDefault.p,
         user: estimate(walkTime + transferMarginMin).p,
@@ -3109,7 +3270,7 @@ function TripCard({
           days: gapResult?.pool.days ?? 0,
           probs: probsFrom(gapResult?.pool.gaps ?? []),
         },
-        model: { basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + 2), reference },
+        model: { basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + TRANSFER_MARGIN_MIN), reference },
       });
     }
 
@@ -3695,6 +3856,321 @@ function TripCard({
               ? transferAnalysis.transfers[transferIdx] ?? null
               : null;
 
+            const transferBlock = transferInfo ? (
+                <div className={simple ? "space-y-1 pt-1" : "py-2 px-3 space-y-1"}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!simple && <ArrowDown className="h-3 w-3 text-muted-foreground" />}
+                    <span className="text-xs text-muted-foreground flex items-center gap-1">
+                      {simple ? "Bytte" : "Overgang"}: {transferInfo.buffer.toFixed(0)} min
+                      {transferInfo.walkTime > 0 && ` (${transferInfo.walkTime.toFixed(1)} min gange)`}
+                      {!simple && transferInfo.fromLine && transferInfo.toLine && (
+                        <> · linje {transferInfo.fromLine} &rarr; {transferInfo.toLine}</>
+                      )}
+                      {!simple && (
+                        <InfoTip learnMoreHref="/metode#overgang">
+                          Sannsynligheten for å rekke overgangen beregnes empirisk fra historiske
+                          dager der begge avgangene faktisk gikk. Ikke en simulering eller
+                          gjennomsnittsberegning.
+                        </InfoTip>
+                      )}
+                    </span>
+                    {transferInfo.broken ? (
+                      <Badge variant="destructive" className="text-[10px]">rekker ikke</Badge>
+                    ) : transferInfo.probs.default >= 0 ? (
+                      // Tallet ER knappen til overgangsanalysen (Emilie 2.12).
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-xs font-semibold underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                        title="Åpne overgangsanalysen"
+                        aria-label={`Rekker byttet ${Math.round(transferInfo.probs.default * 100)} % av dagene – åpne overgangsanalysen`}
+                        onClick={() => setAnalysisOpenIdx(transferIdx ?? null)}
+                      >
+                        <span aria-hidden className={cn("size-2 rounded-full",
+                          transferInfo.probs.default > 0.9 ? "bg-emerald-600"
+                            : transferInfo.probs.default > 0.6 ? "bg-amber-500" : "bg-red-600")} />
+                        {Math.round(transferInfo.probs.default * 100)} %
+                        <BarChart3 className="h-3 w-3 text-muted-foreground" />
+                      </button>
+                    ) : gapMap ? (
+                      <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
+                        ingen data
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
+                        beregner…
+                      </Badge>
+                    )}
+                  </div>
+                  {(() => {
+                    // «Bytt på»: bare når linjene har flere felles stopp.
+                    const bIdx = pattern.legs.findIndex((l, j) => j > legIdx && l.mode !== "foot");
+                    if (bIdx < 0) return null;
+                    const opts = transferStopOptions(leg, pattern.legs[bIdx]);
+                    const cur = opts.find((o) => o.current);
+                    if (opts.length < 2 || !cur) return null;
+                    return (
+                      <label className={cn(!simple && "ml-5", "text-xs text-muted-foreground flex items-center gap-1.5")}>
+                        Bytt på
+                        <select
+                          className="bg-transparent text-foreground underline decoration-dotted underline-offset-2 cursor-pointer max-w-[16rem]"
+                          value={cur.stopPlaceId}
+                          onChange={(e) => {
+                            const o = opts.find((x) => x.stopPlaceId === e.target.value);
+                            if (o) onPatternChange(rerouteTransfer(pattern, legIdx, bIdx, o));
+                          }}
+                        >
+                          {opts.map((o) => (
+                            <option key={o.stopPlaceId} value={o.stopPlaceId}>
+                              {formatStopName(o.name)} – {Math.round(o.marginMin)} min
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })()}
+                  {transferInfo.broken && (
+                    <div className={cn(!simple && "ml-5", "text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5 font-medium")}>
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Rekker ikke neste buss — gapet ({transferInfo.buffer.toFixed(0)} min) er
+                      mindre enn gangtiden ({transferInfo.walkTime.toFixed(1)} min). Bytt til en
+                      senere avgang på neste legg, eller en tidligere på dette.
+                    </div>
+                  )}
+                  {/* Datagrunnlaget for DIN avgang vises alltid, ikke bare i dialogen */}
+                  {!transferInfo.broken && transferInfo.probs.default >= 0 &&
+                    (!simple || transferInfo.actual.days === 0) && (
+                    <div className={cn(
+                      !simple && "ml-5", "text-[10px]",
+                      transferInfo.actual.days === 0 || transferInfo.actual.days < SPECIFIC_MIN_DAYS
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-muted-foreground/70",
+                    )}>
+                      {(transferInfo.actual.days === 0 ||
+                        transferInfo.actual.days < SPECIFIC_MIN_DAYS) && (
+                        <AlertTriangle className="h-3 w-3 inline mr-1" />
+                      )}
+                      {transferInfo.actual.days > 0
+                        ? `${transferInfo.actual.days} ${transferInfo.actual.days === 1 ? "dag" : "dager"} med dine egne avganger`
+                        : "mangler historikk"}
+                      {!simple && transferInfo.pool.days > 0 && (
+                        <> · {transferInfo.pool.days} sammenlignbare</>
+                      )}
+                    </div>
+                  )}
+                  {/* Plan-tre (B/C/D) når overgangen kan ryke (>5 % sjanse) */}
+                  {destination &&
+                    (transferInfo.broken ||
+                      (transferInfo.probs.default >= 0 && transferInfo.probs.default < 0.95)) && (
+                      <TransferFallbacks
+                        pattern={pattern}
+                        legAIdx={legIdx}
+                        missProb={transferInfo.broken ? 1 : 1 - transferInfo.probs.default}
+                        duckStats={duckStats}
+                        destination={destination}
+                        selectedModes={selectedModes}
+                        walkSpeedKmh={walkSpeedKmh}
+                        transferMarginMin={transferMarginMin}
+                        duckReady={duckReady}
+                        duckQuery={duckQuery}
+                        statsWindow={statsWindow}
+                        simple={simple}
+                      />
+                    )}
+                </div>
+            ) : null;
+
+            // Enkel visning: loddrett tidslinje som hos Entur (Emilie 2.12).
+            if (simple) {
+              const isLastLeg = legIdx === pattern.legs.length - 1;
+              const goalMin = certainty === "high" ? estimatedTimes.p95Min : estimatedTimes.p80Min;
+              const goalNote = goalMin != null ? (
+                <div className="text-xs text-muted-foreground">
+                  Fremme innen{" "}
+                  <span className="font-mono tabular-nums text-foreground">
+                    {formatTime(addMinutesToIso(pattern.expectedEndTime, Math.max(0, goalMin)))}
+                  </span>{" "}
+                  på {certainty === "high" ? "19 av 20" : "4 av 5"} dager
+                </div>
+              ) : null;
+              const platform = (st?: StopEntry) =>
+                st?.platform ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">Perrong {st.platform}</span> : null;
+
+              if (leg.mode === "foot") {
+                const distM = Math.round(leg.distance || 0);
+                const hasWalkGeom = !!leg.pointsOnLink && distM > 0;
+                const walkOpen = walkMapLeg === legIdx;
+                return (
+                  <div key={legIdx}>
+                    {legIdx === 0 && (
+                      <TLRow
+                        time={<LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
+                        below="dotted"
+                        dot="stop"
+                      >
+                        <div className="text-sm font-semibold">{formatStopName(leg.fromPlace.name ?? "")}</div>
+                      </TLRow>
+                    )}
+                    <TLRow above="dotted" below="dotted">
+                      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <Footprints className="h-3.5 w-3.5" />
+                          Gå {Math.max(1, Math.round((leg.duration ?? 0) / 60))} min{distM > 0 && ` (${distM} m)`}
+                        </span>
+                        {hasWalkGeom && (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-foreground"
+                            onClick={() => setWalkMapLeg(walkOpen ? null : legIdx)}
+                          >
+                            <MapIcon className="h-3 w-3" />
+                            {walkOpen ? "Skjul kart" : "Vis kart"}
+                          </button>
+                        )}
+                      </div>
+                      {hasWalkGeom && walkOpen && (
+                        <div className="mt-2">
+                          <TripRouteMap pattern={{ ...pattern, legs: [leg] }} />
+                        </div>
+                      )}
+                    </TLRow>
+                    {isLastLeg && (
+                      <TLRow
+                        time={<LegTime expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />}
+                        above="dotted"
+                        dot="flag"
+                      >
+                        <div className="text-sm font-semibold">{formatStopName(leg.toPlace.name ?? "")}</div>
+                        {goalNote}
+                      </TLRow>
+                    )}
+                  </div>
+                );
+              }
+
+              const journeyOpen = journeyOpenLeg === legIdx;
+              const stopsOpen = stopsExpandedLegs.has(legIdx);
+              const inner = allStops.slice(1, -1);
+              const legMin = Math.max(1, Math.round((leg.duration ?? 0) / 60));
+              const toggleStops = () =>
+                setStopsExpandedLegs((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(legIdx)) next.delete(legIdx);
+                  else next.add(legIdx);
+                  return next;
+                });
+              return (
+                <div key={legIdx}>
+                  <TLRow
+                    time={<LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
+                    above={legIdx === 0 ? null : "dotted"}
+                    below="solid"
+                    dot="stop"
+                  >
+                    <div className="text-sm font-semibold">
+                      {formatStopName(leg.fromPlace.name ?? "")}
+                      {platform(allStops[0])}
+                    </div>
+                  </TLRow>
+                  <TLRow above="solid" below="solid">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[3px] bg-foreground px-1.5 text-[13px] font-bold leading-none text-background disabled:cursor-default"
+                        disabled={!leg.serviceJourney?.id}
+                        aria-expanded={journeyOpen}
+                        title="Vis hele avgangen (alle stopp) med forsinkelsestall"
+                        onClick={() => setJourneyOpenLeg(journeyOpen ? null : legIdx)}
+                      >
+                        <ModeIcon mode={leg.mode} className="h-3.5 w-3.5" />
+                        {leg.line?.publicCode || modeLabel(leg.mode)}
+                      </button>
+                      <span className="min-w-0 truncate text-[13px]">{leg.line?.name}</span>
+                      <LegCrowdBadge leg={leg} />
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      {inner.length > 0 ? (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-0.5 hover:text-foreground"
+                          aria-expanded={stopsOpen}
+                          onClick={toggleStops}
+                        >
+                          {stopsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                          {inner.length} stopp · {legMin} min
+                        </button>
+                      ) : (
+                        <span>{legMin} min</span>
+                      )}
+                      {leg.fromPlace.quay?.id && leg.line?.id && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-0.5 hover:text-foreground"
+                          aria-expanded={altOpenLeg === legIdx}
+                          onClick={() => setAltOpenLeg(altOpenLeg === legIdx ? null : legIdx)}
+                        >
+                          <ArrowDownUp className="h-3 w-3" />
+                          Bytt avgang
+                        </button>
+                      )}
+                      {!hasDelayData && <span>mangler data</span>}
+                    </div>
+                    {leg.serviceJourney?.id && leg.line?.id && (
+                      <ServiceJourneyDetail
+                        sjId={leg.serviceJourney.id}
+                        dateIso={leg.expectedStartTime}
+                        lineRef={leg.line.id}
+                        highlightFromQuay={leg.fromPlace.quay?.id ?? null}
+                        highlightToQuay={leg.toPlace.quay?.id ?? null}
+                        open={journeyOpen}
+                        active={expanded}
+                        showPct={showPct}
+                        duckReady={duckReady}
+                        duckQuery={duckQuery}
+                      />
+                    )}
+                    {altOpenLeg === legIdx && (
+                      <LegAlternatives
+                        pattern={pattern}
+                        legIdx={legIdx}
+                        onSelect={(newStartIso, sjId) => {
+                          onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId));
+                          setAltOpenLeg(null);
+                        }}
+                      />
+                    )}
+                  </TLRow>
+                  {stopsOpen &&
+                    inner.map((st, k) => (
+                      <TLRow
+                        key={st.id + k}
+                        time={st.aimedTime ? (
+                          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{formatTime(st.aimedTime)}</span>
+                        ) : null}
+                        above="solid"
+                        below="solid"
+                        dot="small"
+                        compact
+                      >
+                        <div className="text-xs text-muted-foreground">{formatStopName(st.name)}</div>
+                      </TLRow>
+                    ))}
+                  <TLRow
+                    time={<LegTime expected={leg.expectedEndTime} aimed={leg.aimedEndTime} strong={isLastLeg} />}
+                    above="solid"
+                    below={isLastLeg ? null : "dotted"}
+                    dot={isLastLeg ? "flag" : "stop"}
+                  >
+                    <div className="text-sm font-semibold">
+                      {formatStopName(leg.toPlace.name ?? "")}
+                      {platform(allStops[allStops.length - 1])}
+                    </div>
+                    {isLastLeg && goalNote}
+                    {transferBlock}
+                  </TLRow>
+                </div>
+              );
+            }
+
             // Walking leg — compact display + egen «Vis veibeskrivelse» (mini-
             // kart zoomet på gangstrekket). Knappen vises bare når vi har
             // geometri for gangen.
@@ -3966,129 +4442,7 @@ function TripCard({
                   )}
                 </div>
 
-                {/* Kompakt overgangsrad — detaljene bor i overgangsanalyse-dialogen */}
-                {transferInfo && (
-                  <div className="py-2 px-3 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <ArrowDown className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        Overgang: {transferInfo.buffer.toFixed(0)} min
-                        {transferInfo.walkTime > 0 && ` (${transferInfo.walkTime.toFixed(1)} min gange)`}
-                        {transferInfo.fromLine && transferInfo.toLine && (
-                          <> · linje {transferInfo.fromLine} &rarr; {transferInfo.toLine}</>
-                        )}
-                        {!simple && (
-                          <InfoTip learnMoreHref="/metode#overgang">
-                            Sannsynligheten for å rekke overgangen beregnes empirisk fra historiske
-                            dager der begge avgangene faktisk gikk. Ikke en simulering eller
-                            gjennomsnittsberegning.
-                          </InfoTip>
-                        )}
-                      </span>
-                      {transferInfo.broken ? (
-                        <Badge variant="destructive" className="text-[10px]">rekker ikke</Badge>
-                      ) : transferInfo.probs.default >= 0 ? (
-                        // Tallet ER knappen til overgangsanalysen (Emilie 2.12).
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 text-xs font-semibold underline decoration-dotted underline-offset-2 hover:decoration-solid"
-                          title="Åpne overgangsanalysen"
-                          aria-label={`Rekker byttet ${Math.round(transferInfo.probs.default * 100)} % av dagene – åpne overgangsanalysen`}
-                          onClick={() => setAnalysisOpenIdx(transferIdx ?? null)}
-                        >
-                          <span aria-hidden className={cn("size-2 rounded-full",
-                            transferInfo.probs.default > 0.9 ? "bg-emerald-600"
-                              : transferInfo.probs.default > 0.6 ? "bg-amber-500" : "bg-red-600")} />
-                          {Math.round(transferInfo.probs.default * 100)} %
-                          <BarChart3 className="h-3 w-3 text-muted-foreground" />
-                        </button>
-                      ) : gapMap ? (
-                        <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
-                          ingen data
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
-                          beregner…
-                        </Badge>
-                      )}
-                    </div>
-                    {(() => {
-                      // «Bytt på»: bare når linjene har flere felles stopp.
-                      const bIdx = pattern.legs.findIndex((l, j) => j > legIdx && l.mode !== "foot");
-                      if (bIdx < 0) return null;
-                      const opts = transferStopOptions(leg, pattern.legs[bIdx]);
-                      const cur = opts.find((o) => o.current);
-                      if (opts.length < 2 || !cur) return null;
-                      return (
-                        <label className="ml-5 text-xs text-muted-foreground flex items-center gap-1.5">
-                          Bytt på
-                          <select
-                            className="bg-transparent text-foreground underline decoration-dotted underline-offset-2 cursor-pointer max-w-[16rem]"
-                            value={cur.stopPlaceId}
-                            onChange={(e) => {
-                              const o = opts.find((x) => x.stopPlaceId === e.target.value);
-                              if (o) onPatternChange(rerouteTransfer(pattern, legIdx, bIdx, o));
-                            }}
-                          >
-                            {opts.map((o) => (
-                              <option key={o.stopPlaceId} value={o.stopPlaceId}>
-                                {formatStopName(o.name)} – {Math.round(o.marginMin)} min
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      );
-                    })()}
-                    {transferInfo.broken && (
-                      <div className="ml-5 text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5 font-medium">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        Rekker ikke neste buss — gapet ({transferInfo.buffer.toFixed(0)} min) er
-                        mindre enn gangtiden ({transferInfo.walkTime.toFixed(1)} min). Bytt til en
-                        senere avgang på neste legg, eller en tidligere på dette.
-                      </div>
-                    )}
-                    {/* Datagrunnlaget for DIN avgang vises alltid, ikke bare i dialogen */}
-                    {!transferInfo.broken && transferInfo.probs.default >= 0 &&
-                      (!simple || transferInfo.actual.days === 0) && (
-                      <div className={cn(
-                        "ml-5 text-[10px]",
-                        transferInfo.actual.days === 0 || transferInfo.actual.days < SPECIFIC_MIN_DAYS
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-muted-foreground/70",
-                      )}>
-                        {(transferInfo.actual.days === 0 ||
-                          transferInfo.actual.days < SPECIFIC_MIN_DAYS) && (
-                          <AlertTriangle className="h-3 w-3 inline mr-1" />
-                        )}
-                        {transferInfo.actual.days > 0
-                          ? `${transferInfo.actual.days} ${transferInfo.actual.days === 1 ? "dag" : "dager"} med dine egne avganger`
-                          : "mangler historikk"}
-                        {!simple && transferInfo.pool.days > 0 && (
-                          <> · {transferInfo.pool.days} sammenlignbare</>
-                        )}
-                      </div>
-                    )}
-                    {/* Plan-tre (B/C/D) når overgangen kan ryke (>5 % sjanse) */}
-                    {destination &&
-                      (transferInfo.broken ||
-                        (transferInfo.probs.default >= 0 && transferInfo.probs.default < 0.95)) && (
-                        <TransferFallbacks
-                          pattern={pattern}
-                          legAIdx={legIdx}
-                          missProb={transferInfo.broken ? 1 : 1 - transferInfo.probs.default}
-                          duckStats={duckStats}
-                          destination={destination}
-                          selectedModes={selectedModes}
-                          walkSpeedKmh={walkSpeedKmh}
-                          transferMarginMin={transferMarginMin}
-                          duckReady={duckReady}
-                          duckQuery={duckQuery}
-                          statsWindow={statsWindow}
-                          simple={simple}
-                        />
-                      )}
-                  </div>
-                )}
+                {transferBlock}
               </div>
             );
           })}
@@ -5057,16 +5411,18 @@ export default function TripPlanner() {
           // 27 min gange mot 70-bussen om en time). Entur tar ikke med det
           // rene gå-alternativet når en buss finnes, selv med directMode —
           // så vi spør om gange for seg, men bare når det er gangavstand.
-          const fq = leg.fromPlace.quay, tq = lastTransit?.toPlace.quay;
-          const nearEnough = fq?.latitude != null && fq?.longitude != null && tq?.latitude != null && tq?.longitude != null
-            && crowMeters(fq.latitude, fq.longitude, tq.latitude, tq.longitude) <= PLAN_B_WALK_MAX_M;
-          let walkDur: Promise<number | null> = Promise.resolve(null);
-          if (nearEnough) {
-            const hit = walkDurCache.current.get(quay);
-            walkDur = hit ?? apiRequest("POST", "/api/trip", {
-              from: { place: quay },
+          // Gangtid fra en holdeplass til målet, når det er gangavstand.
+          const walkFrom = (fq: TripLeg["fromPlace"]["quay"], whenIso: string): Promise<number | null> => {
+            const tq = lastTransit?.toPlace.quay;
+            const nearEnough = !!fq?.id && fq.latitude != null && fq.longitude != null && tq?.latitude != null && tq?.longitude != null
+              && crowMeters(fq.latitude, fq.longitude, tq.latitude, tq.longitude) <= PLAN_B_WALK_MAX_M;
+            if (!nearEnough) return Promise.resolve(null);
+            const hit = walkDurCache.current.get(fq!.id);
+            if (hit) return hit;
+            const pr = apiRequest("POST", "/api/trip", {
+              from: { place: fq!.id },
               to: destinationLocation,
-              when: leg.expectedStartTime,
+              when: whenIso,
               walkSpeed: walkSpeedKmh / 3.6,
               walkOnly: true,
               directMode: "foot",
@@ -5075,8 +5431,45 @@ export default function TripPlanner() {
               const w = (d?.data?.trip?.tripPatterns ?? [])[0] as TripPattern | undefined;
               return w ? new Date(w.expectedEndTime).getTime() - new Date(w.expectedStartTime).getTime() : null;
             }).catch(() => null);
-            if (!hit) walkDurCache.current.set(quay, walkDur);
-          }
+            walkDurCache.current.set(fq!.id, pr);
+            return pr;
+          };
+          const walkDur = walkFrom(leg.fromPlace.quay, leg.expectedStartTime);
+          // Neste avgang av samme linje, resten som før (se nextSameLineCandidate).
+          // Har den et bytte som kan ryke, er gange fra DET byttestedet
+          // alternativet (Emilie 2.12: «hvis den er sen, går du fra Nesttun»).
+          const sameP = (async (): Promise<PlanBInfo | null> => {
+            try {
+              const c = await nextSameLineCandidate(p, j, async (l) => {
+                const ms = await walkFrom(l.toPlace.quay, l.expectedEndTime);
+                return ms == null ? null : [walkLegFrom(l, ms, p.legs[p.legs.length - 1].toPlace.name)];
+              });
+              const first = c?.legs.find((l) => l.mode !== "foot");
+              if (!c || !first) return null;
+              const info: PlanBInfo = {
+                arrMs: new Date(c.expectedEndTime).getTime(),
+                depMs: new Date(first.expectedStartTime).getTime(),
+                label: simpleLegName(first),
+                from: formatStopName(first.fromPlace.name ?? ""),
+              };
+              const tIdx = firstTransferLegIdx(c);
+              if (tIdx >= 0) {
+                const { makeProb } = await Promise.race([
+                  planMakeProb(c, resolvedStatsWindow, NO_DUCK),
+                  new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
+                ]).catch(() => ({ makeProb: 1 }));
+                if (makeProb < 1) {
+                  const missAt = new Date(c.legs[tIdx].expectedStartTime).getTime() + 60_000;
+                  const ms = await walkFrom(c.legs[tIdx].fromPlace.quay, c.legs[tIdx].expectedStartTime);
+                  info.pMake = makeProb;
+                  if (ms != null) info.nextArrMs = missAt + ms;
+                }
+              }
+              return info;
+            } catch {
+              return null;
+            }
+          })();
           // Du oppdager at du mistet byttet når bussen går — gå derfra.
           const missedAt = new Date(leg.expectedStartTime).getTime() + 60_000;
           const walkP: Promise<PlanBInfo | null> = walkDur.then((ms) => ms == null ? null : {
@@ -5159,7 +5552,21 @@ export default function TripPlanner() {
             return null;
           }
           })();
-          const [walk, transit] = await Promise.all([walkP, transitP]);
+          const [walk, enturTransit, same] = await Promise.all([walkP, transitP, sameP]);
+          // Samme linje, neste avgang, vinner over Entur-forslaget når den er
+          // fremme minst like tidlig (hele minutter).
+          // Ryker dens eget bytte: gange derfra eller Entur-forslaget, det
+          // som er fremme først. Uten noe av det regnes den som sikker.
+          const sameNext = same
+            ? [same.nextArrMs, enturTransit?.arrMs].filter((x): x is number => x != null && x > same.arrMs)
+            : [];
+          const transit = same && (!enturTransit || Math.floor(same.arrMs / 60000) <= Math.floor(enturTransit.arrMs / 60000))
+            ? {
+                ...same,
+                pMake: same.pMake != null && sameNext.length > 0 ? same.pMake : undefined,
+                nextArrMs: sameNext.length > 0 ? Math.min(...sameNext) : undefined,
+              }
+            : enturTransit;
           // Tidligst fremme vinner; ved likt (hele minutter) bussen.
           if (walk && (!transit || Math.floor(walk.arrMs / 60000) < Math.floor(transit.arrMs / 60000))) return walk;
           // Gange er også reserven for reservens eget bytte, når den er raskere.

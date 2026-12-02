@@ -35,8 +35,29 @@ er selve knappen til overgangsanalysen (egen «Overgangsanalyse»-knapp er
 borte, også i full visning). Plan B ligger bak en knapp «Plan B – fremme
 HH:MM» og vises som linjebrikker med tider, som kortene; «Søkt fra … er sen»
 er flyttet inn i et info-ikon, «Å gå er alltid vurdert» er strøket, og
-«ingen historikk for dine egne avganger» heter «mangler historikk». Den
-loddrette tidslinjen (som hos Entur) er ikke laget ennå. Åpne punkter:
+«ingen historikk for dine egne avganger» heter «mangler historikk». 
+
+**Loddrett tidslinje (samme dag):** utvidet kort i enkel visning er en
+tidslinje som hos Entur — tid til venstre (sanntid rød, rutetid strøket),
+hel strek når du sitter på, prikket ved gange og bytte, «N stopp · M min»
+som brett-ut, linjebrikken åpner hele avgangen. Byttet (prosent, «Bytt på»,
+Plan B) står under stoppet du bytter på. P80 vises bare ved målet, i ord:
+«Fremme innen HH:MM på 4 av 5 dager» (ikke røde tall per stopp). Full
+visning er uendret.
+
+**Byttemargin 1 min (Emilie):** «rekker byttet» = fremme minst gangtid + 1 min
+før neste går (`TRANSFER_MARGIN_MIN`, var 2). Gjelder prosenten, poengsummen,
+P80 og plan B; metodesiden er oppdatert.
+
+**Plan B: neste avgang av samme linje (Emilie):** mister du Bybanen, er plan B
+først «neste bane, resten som før» (`nextSameLineCandidate`, departures-API) —
+Entur foreslår den ikke når den ender med gange, og ga i stedet 1 18:00 → 70
+(fremme 18:41). Rekker neste avgang ikke et senere bytte, går du fra der du
+går av (17:10-banen + 28 min gange fra Nesttun: fremme 18:01). Har plan B
+selv et bytte som ryker, søkes neste plan fra DET byttestedet (gange fra
+Nesttun), ikke fra det første. Både kortets reserve (poengsum/«regn med») og
+Plan B-knappen bruker det. Ikke sett ende til ende: «neste bane rekker 71»
+(Emilies 17:07-reise 2.12) — rutetiden 3.12 ga ikke det forslaget. Åpne punkter:
 brukertester.md 65 (tre slags tider i samme kort) og 66 (bli sittende på
 bussen som plan B). Skjermbilder: `shot.mjs … --click "Plan B" --focus
 "Mister du byttet"`.
