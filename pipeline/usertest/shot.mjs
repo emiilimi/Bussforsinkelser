@@ -1,7 +1,7 @@
 // Skjermbilde av reiseforslagene slik en mobil ser dem (375 px, hodeløs
 // Chrome) — for å sjekke utseendet uten nettleserpanelet, som klipper høyre
 // kant. Bruk:
-//   node pipeline/usertest/shot.mjs "<url>" [ut.png] [--expand N] [--wide]
+//   node pipeline/usertest/shot.mjs "<url>" [ut.png] [--expand N] [--click "Plan B"] [--wide]
 // Venter til kortene er ferdig regnet («Regner …» borte), og tar bilde av
 // hele resultatlista. --expand N åpner kort nr. N (1 = øverste) først.
 import { spawn } from "node:child_process";
@@ -77,8 +77,25 @@ try {
       b?.click(); })()`);
     await sleep(4000);
   }
+  // --click "Plan B": trykk på første knapp hvis tekst (eller aria-label) begynner slik (etter --expand).
+  const clickText = args.includes("--click") ? args[args.indexOf("--click") + 1] : null;
+  if (clickText) {
+    const hit = await evaluate(`(() => { const b = [...document.querySelectorAll("main button")]
+      .find((e) => e.offsetParent && (e.textContent.trim().startsWith(${JSON.stringify(clickText)})
+        || (e.getAttribute("aria-label") ?? "").startsWith(${JSON.stringify(clickText)})));
+      b?.click(); return !!b; })()`);
+    if (!hit) console.error(`Fant ingen knapp som begynner med «${clickText}»`);
+    await sleep(6000);
+  }
+  // --focus "tekst": bare et utsnitt rundt første synlige element med teksten.
+  const focus = args.includes("--focus") ? args[args.indexOf("--focus") + 1] : null;
   // Fra svarboksen (eller første kort) til bunnen av lista.
-  const clip = await evaluate(`(() => {
+  const clip = focus ? await evaluate(`(() => {
+    const el = [...document.querySelectorAll("main *")].find((e) => e.offsetParent && e.children.length <= 3
+      && e.textContent.includes(${JSON.stringify(focus)}));
+    const top = el ? el.getBoundingClientRect().top + scrollY - 260 : 0;
+    return { x: 0, y: Math.max(0, top), width: ${W}, height: 760, scale: 1 };
+  })()`) : await evaluate(`(() => {
     const main = document.querySelector("main");
     const first = [...main.querySelectorAll("*")].find((e) => /^(Dra kl\\.|DRA KL\\.)/i.test(e.textContent.trim()) && e.children.length <= 2)
       ?? [...main.querySelectorAll("span")].find((e) => e.textContent === "Fra ");

@@ -28,7 +28,18 @@ flaks», anslått etter linjetype, Bybanen AS-tall) ligger i forklaringen bak
 tallet (trykk). Synlig merknad bare for: byttet ryker ofte (regn med plan B-
 tiden), mangler data om byttet, mangler data for en strekning. «Rekker du …»
 (sammenslåtte varianter) og belegg er flyttet inn i det utvidede kortet.
-Full visning er uendret. Det utvidede kortet er ikke gjort om ennå.
+Full visning er uendret.
+
+**Utvidet kort, første forenkling (samme dag, Emilie):** prosenten for byttet
+er selve knappen til overgangsanalysen (egen «Overgangsanalyse»-knapp er
+borte, også i full visning). Plan B ligger bak en knapp «Plan B – fremme
+HH:MM» og vises som linjebrikker med tider, som kortene; «Søkt fra … er sen»
+er flyttet inn i et info-ikon, «Å gå er alltid vurdert» er strøket, og
+«ingen historikk for dine egne avganger» heter «mangler historikk». Den
+loddrette tidslinjen (som hos Entur) er ikke laget ennå. Åpne punkter:
+brukertester.md 65 (tre slags tider i samme kort) og 66 (bli sittende på
+bussen som plan B). Skjermbilder: `shot.mjs … --click "Plan B" --focus
+"Mister du byttet"`.
 
 Nytt verktøy: `node pipeline/usertest/shot.mjs "<url>" [ut.png] [--expand N]
 [--wide]` — skjermbilde av resultatlista i hodeløs Chrome på 375 px

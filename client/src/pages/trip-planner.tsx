@@ -2537,9 +2537,12 @@ function TransferFallbacks({
   duckReady,
   duckQuery,
   statsWindow,
+  simple = false,
 }: {
   pattern: TripPattern;
   legAIdx: number;
+  /** Enkel visning: plan B bak en knapp, vist som linjebrikker (2026-12-02). */
+  simple?: boolean;
   missProb: number; // P(miste overgangen), 0–1
   duckStats?: Map<string, DuckDelayRow>;
   destination: Record<string, unknown>;
@@ -2600,6 +2603,8 @@ function TransferFallbacks({
 
   // Hvilken plan-node som viser graf/detaljer: "A", "0", "0-alt-1", ...
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Enkel visning: plan B er skjult til brukeren trykker på knappen.
+  const [planBOpen, setPlanBOpen] = useState(false);
 
   if (!legB || missProb < FALLBACK_PROB_FLOOR) return null;
 
@@ -2671,6 +2676,89 @@ function TransferFallbacks({
     );
   };
 
+  // Hvordan reserven er funnet — bak et info-ikon (Emilie 2.12: for mye tekst).
+  const searchedFrom = (
+    <InfoTip ariaLabel="Hvordan plan B er funnet">
+      Søkt fra {formatStopName(legB.fromPlace.quay?.name ?? legB.fromPlace.name ?? "")} fra kl. {formatTime(missArrivalIso)} –
+      da er du der 4 av 5 dager selv om {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} er sen
+      {p80ArrDelay == null && " (antatt 5 min forsinkelse – vi mangler data)"}.
+    </InfoTip>
+  );
+
+  // Enkel visning: hver plan som linjebrikker med tider (samme stil som
+  // reisekortene), og ÉN kort linje om hvor mye senere og byttets risiko.
+  const renderSimplePlan = (step: FallbackStep, k: string, lead?: string) => {
+    const deltaMin = Math.round((new Date(step.pattern.expectedEndTime).getTime() - origArrMs) / 60000);
+    const walkMinutes = Math.round(
+      step.pattern.legs.reduce((a, l) => a + (l.mode === "foot" ? l.duration ?? 0 : 0), 0) / 60,
+    );
+    return (
+      <div key={k} className="space-y-1.5">
+        {lead && <div className="text-xs text-muted-foreground">{lead}</div>}
+        <TripTimeline pattern={step.pattern} />
+        <div className="text-xs text-muted-foreground">
+          {step.isWalk ? `Gå ${walkMinutes} min` : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
+          {deltaMin > 0 && ` · ${deltaMin} min senere`}
+          {!step.isWalk && step.makeProb < 1 && ` · byttet rekker du ${often(step.makeProb)}`}
+        </div>
+      </div>
+    );
+  };
+  const renderSimpleBranch = (i: number): React.ReactNode => {
+    if (i >= chain.length) return null;
+    const { step, alts } = chain[i];
+    return (
+      <div className={cn("space-y-3", i > 0 && "border-l-2 border-amber-500/60 pl-3")}>
+        {i > 0 && (
+          <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+            Mister du det byttet også ({often(step.needProb)}):
+          </div>
+        )}
+        {renderSimplePlan(step, `${i}`)}
+        {alts.map((a, j) => renderSimplePlan(a, `${i}-alt-${j}`, "Eller vent på:"))}
+        {renderSimpleBranch(i + 1)}
+      </div>
+    );
+  };
+
+  if (simple) {
+    const first = chain[0]?.step;
+    return (
+      <div className="ml-5 mt-1">
+        <button
+          type="button"
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-[3px] border px-2.5 py-1 text-[13px] font-semibold",
+            planBOpen ? "border-foreground bg-foreground text-background" : "border-foreground/70 hover:bg-muted",
+          )}
+          aria-expanded={planBOpen}
+          onClick={() => setPlanBOpen((o) => !o)}
+        >
+          Plan B
+          <span className={cn("font-normal", planBOpen ? "text-background/80" : "text-muted-foreground")}>
+            {isLoading ? "– leter …" : first ? `– fremme ${at(first.pattern.expectedEndTime)}` : isError ? "– fant ingen" : ""}
+          </span>
+          {planBOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+        {planBOpen && (
+          <div className="mt-2 border-l-[6px] border-amber-500 bg-card py-2 pl-3 pr-2 space-y-3">
+            <p className="text-[13px] leading-snug">
+              <strong>Mister du byttet</strong>{" "}
+              <span className="text-muted-foreground">({often(missProb)})</span>{" "}
+              <span className="inline-block align-middle">{searchedFrom}</span>
+            </p>
+            {isLoading && <p className="text-xs text-muted-foreground">Finner neste mulighet …</p>}
+            {isError && <p className="text-xs text-muted-foreground">Kunne ikke hente plan B.</p>}
+            {!isLoading && !isError && chain.length === 0 && (
+              <p className="text-xs text-muted-foreground">Fant ingen annen måte å komme fram på.</p>
+            )}
+            {renderSimpleBranch(0)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // Rekursiv gren: "mister du også denne → neste plan"
   const renderBranch = (i: number): React.ReactNode => {
     if (i >= chain.length) return null;
@@ -2707,11 +2795,7 @@ function TransferFallbacks({
       {isLoading && <p className="text-xs text-muted-foreground">Finner neste mulighet hvis du mister byttet …</p>}
       {isError && <p className="text-xs text-muted-foreground italic">Kunne ikke hente alternativ reise.</p>}
       {renderBranch(0)}
-      <p className="text-xs text-muted-foreground">
-        Søkt fra {legB.fromPlace.quay?.name ?? legB.fromPlace.name} fra kl. {formatTime(missArrivalIso)} –
-        da er du der 4 av 5 dager selv om {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} er sen
-        {p80ArrDelay == null && " (antatt 5 min forsinkelse – mangler data)"}. Å gå er alltid vurdert.
-      </p>
+      <p className="text-xs text-muted-foreground flex items-center gap-1">Slik er plan B funnet {searchedFrom}</p>
     </div>
   );
 }
@@ -3893,16 +3977,31 @@ function TripCard({
                         {transferInfo.fromLine && transferInfo.toLine && (
                           <> · linje {transferInfo.fromLine} &rarr; {transferInfo.toLine}</>
                         )}
-                        <InfoTip learnMoreHref="/metode#overgang">
-                          Sannsynligheten for å rekke overgangen beregnes empirisk fra historiske
-                          dager der begge avgangene faktisk gikk. Ikke en simulering eller
-                          gjennomsnittsberegning.
-                        </InfoTip>
+                        {!simple && (
+                          <InfoTip learnMoreHref="/metode#overgang">
+                            Sannsynligheten for å rekke overgangen beregnes empirisk fra historiske
+                            dager der begge avgangene faktisk gikk. Ikke en simulering eller
+                            gjennomsnittsberegning.
+                          </InfoTip>
+                        )}
                       </span>
                       {transferInfo.broken ? (
                         <Badge variant="destructive" className="text-[10px]">rekker ikke</Badge>
                       ) : transferInfo.probs.default >= 0 ? (
-                        probabilityBadge(transferInfo.probs.default)
+                        // Tallet ER knappen til overgangsanalysen (Emilie 2.12).
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 text-xs font-semibold underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                          title="Åpne overgangsanalysen"
+                          aria-label={`Rekker byttet ${Math.round(transferInfo.probs.default * 100)} % av dagene – åpne overgangsanalysen`}
+                          onClick={() => setAnalysisOpenIdx(transferIdx ?? null)}
+                        >
+                          <span aria-hidden className={cn("size-2 rounded-full",
+                            transferInfo.probs.default > 0.9 ? "bg-emerald-600"
+                              : transferInfo.probs.default > 0.6 ? "bg-amber-500" : "bg-red-600")} />
+                          {Math.round(transferInfo.probs.default * 100)} %
+                          <BarChart3 className="h-3 w-3 text-muted-foreground" />
+                        </button>
                       ) : gapMap ? (
                         <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
                           ingen data
@@ -3911,17 +4010,6 @@ function TripCard({
                         <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
                           beregner…
                         </Badge>
-                      )}
-                      {!transferInfo.broken && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-6 px-2 text-[10px]"
-                          onClick={() => setAnalysisOpenIdx(transferIdx ?? null)}
-                        >
-                          <BarChart3 className="h-3 w-3 mr-1" />
-                          Overgangsanalyse
-                        </Button>
                       )}
                     </div>
                     {(() => {
@@ -3960,7 +4048,8 @@ function TripCard({
                       </div>
                     )}
                     {/* Datagrunnlaget for DIN avgang vises alltid, ikke bare i dialogen */}
-                    {!transferInfo.broken && transferInfo.probs.default >= 0 && (
+                    {!transferInfo.broken && transferInfo.probs.default >= 0 &&
+                      (!simple || transferInfo.actual.days === 0) && (
                       <div className={cn(
                         "ml-5 text-[10px]",
                         transferInfo.actual.days === 0 || transferInfo.actual.days < SPECIFIC_MIN_DAYS
@@ -3973,8 +4062,8 @@ function TripCard({
                         )}
                         {transferInfo.actual.days > 0
                           ? `${transferInfo.actual.days} ${transferInfo.actual.days === 1 ? "dag" : "dager"} med dine egne avganger`
-                          : "ingen historikk for dine egne avganger"}
-                        {transferInfo.pool.days > 0 && (
+                          : "mangler historikk"}
+                        {!simple && transferInfo.pool.days > 0 && (
                           <> · {transferInfo.pool.days} sammenlignbare</>
                         )}
                       </div>
@@ -3995,6 +4084,7 @@ function TripCard({
                           duckReady={duckReady}
                           duckQuery={duckQuery}
                           statsWindow={statsWindow}
+                          simple={simple}
                         />
                       )}
                   </div>
