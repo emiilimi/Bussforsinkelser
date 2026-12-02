@@ -5,7 +5,7 @@
 
 **Sist oppdatert**: 2026-12-02
 
-## Endringslogg — 2026-12-02 (2): plan B som ett Entur-søk, flere søk per forespørsel
+## Endringslogg — 2026-12-02 (2): plan B som ett Entur-søk; samleforespørsel prøvd og forkastet
 
 Emilie: «har du laget en ny edge case-håndtering for plan B nå?» — ja
 (`nextSameLineCandidate`), og den er fjernet igjen. Plan B er nå ÉN generell
@@ -35,14 +35,18 @@ bytter til buss 29 på Nesttun», fremme 13:54 (før: neste 20, 14:13). Mister d
 Bybanen 17:05 → 1 17:10 → 610 17:15 → gå, fremme 17:53 (før: 18:41, og 18:01
 med spesialtilfellet).
 
-**Flere søk i én forespørsel**: `POST /api/trip` tar `{ batch: [søk, …] }`
-(høyst 12) og svarer `{ results: [...] }`. Spørringen bygges i
-`shared/trip-query.ts`, felles for Express og workeren (de var to ulike
-kopier). Plan A sine søk (standard, 0 og 300 s) går i én forespørsel — målt
-765 ms mot 1210 ms. 300-søket hentes nå alltid, men brukes fortsatt bare når
-hovedsvaret har et knapt bytte. Alle plan B-søk for alle kort går i én
-forespørsel til, og Plan B-knappen gjenbruker svaret. Plan B kan ikke være med
-i plan A sin forespørsel: den avhenger av hvilken avgang du mister.
+**Flere søk i én forespørsel — prøvd og forkastet for fart.** `POST /api/trip`
+tar `{ batch: [søk, …] }` (høyst 12) og svarer `{ results: [...] }`, og
+spørringen bygges nå i `shared/trip-query.ts`, felles for Express og workeren
+(de var to ulike kopier). Men Entur kjører søkene i en samleforespørsel etter
+hverandre. Målt mot preview, 12 runder: ett søk 546 ms, tre søk sendt
+samtidig 487 ms, de samme tre i én samleforespørsel 1000 ms (median). Første
+måling (765 mot 1210 ms) sammenliknet med søk etter hverandre, ikke samtidig,
+og sveipet med samleforespørsler var tregere (søk 16–36: 68 s mot 52 s).
+Appen sender derfor hvert søk for seg, samtidig: plan A sine tre (standard,
+0 og 300 s — 300-søket venter ikke lenger på hovedsvaret, men brukes fortsatt
+bare når hovedsvaret har et knapt bytte), og ett plan B-søk per bytte. Plan
+B-knappen gjenbruker reservens svar. `batch` står igjen i API-et, ubrukt.
 
 Ikke målt: om Entur teller en samleforespørsel som ett søk eller flere mot
 kvoten. Hente plan B først ved klikk? Nei — reserven inngår i poengsummen og

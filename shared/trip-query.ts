@@ -4,10 +4,9 @@
 // ikke glir fra hverandre.
 //
 // Flere søk i ÉN forespørsel (2026-12-02): `{ batch: [søk, søk, …] }` blir ett
-// GraphQL-dokument med ett trip-felt per søk (alias t0, t1, …). Entur kjører
-// dem samlet: plan A sine tre margin-søk tok 765 ms samlet mot 1210 ms hver
-// for seg, med identiske svar. Plan B kan ikke være med i samme forespørsel —
-// den avhenger av hvilken avgang i plan A du mister.
+// GraphQL-dokument med ett trip-felt per søk (alias t0, t1, …). Virker, men er
+// TREGERE enn å sende søkene samtidig hver for seg: Entur kjører aliasene etter
+// hverandre (tre søk ~1000 ms mot ~490 ms parallelt). Appen bruker det ikke.
 //
 // Alt som interpoleres i dokumentet (enums, tall) er hvitelistet eller klemt.
 // ---------------------------------------------------------------------------

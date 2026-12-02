@@ -1963,30 +1963,25 @@ function planBBody(q: PlanBQuery, ctx: PlanBCtx) {
 
 /** Samme søk hentes én gang — reserven (poengsummen) og Plan B-knappen deler svaret. */
 const planBSearchCache = new Map<string, Promise<TripPattern[]>>();
-const TRIP_BATCH_MAX = 12; // = shared/trip-query.ts
 
-/** Plan B-søkene som ikke alt er hentet går i én forespørsel (høyst 12 per). */
+/** Plan B-søkene, hvert som egen forespørsel og alle samtidig — parallelle
+ *  søk er like raske som ett, en samleforespørsel (`{ batch }`) var dobbelt
+ *  så treg (målt 2.12). Allerede hentede søk gjenbrukes. */
 function searchPlanB(qs: PlanBQuery[], ctx: PlanBCtx): Promise<TripPattern[]>[] {
   if (planBSearchCache.size > 400) planBSearchCache.clear();
-  const bodies = qs.map((q) => planBBody(q, ctx));
-  const keys = bodies.map((b) => JSON.stringify(b));
-  const todo: { key: string; body: unknown }[] = [];
-  keys.forEach((key, i) => {
-    if (!planBSearchCache.has(key) && !todo.some((t) => t.key === key)) todo.push({ key, body: bodies[i] });
-  });
-  for (let c = 0; c < todo.length; c += TRIP_BATCH_MAX) {
-    const chunk = todo.slice(c, c + TRIP_BATCH_MAX);
-    const req = apiRequest("POST", "/api/trip", chunk.length === 1 ? chunk[0].body : { batch: chunk.map((t) => t.body) })
+  return qs.map((q) => {
+    const body = planBBody(q, ctx);
+    const key = JSON.stringify(body);
+    const hit = planBSearchCache.get(key);
+    if (hit) return hit;
+    const pr = apiRequest("POST", "/api/trip", body)
       .then((r) => r.json())
-      .then((d) => (chunk.length === 1 ? [d] : (d?.results ?? [])) as any[]);
-    chunk.forEach((t, i) => {
-      const pr = req.then((rs) => withFlightCodes((rs[i]?.data?.trip?.tripPatterns ?? []) as TripPattern[]));
-      // Feilet kallet: glem det, så neste visning prøver igjen.
-      pr.catch(() => planBSearchCache.delete(t.key));
-      planBSearchCache.set(t.key, pr);
-    });
-  }
-  return keys.map((k) => planBSearchCache.get(k)!);
+      .then((d) => withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]));
+    // Feilet kallet: glem det, så neste visning prøver igjen.
+    pr.catch(() => planBSearchCache.delete(key));
+    planBSearchCache.set(key, pr);
+    return pr;
+  });
 }
 
 /**
@@ -5189,10 +5184,12 @@ export default function TripPlanner() {
         wheelchairAccessible: wheelchairAccessible || undefined,
       };
       // Ekstra-søk bare ved nytt søk med standard margin — har brukeren valgt
-      // margin selv, eller blar i tid, brukes den alene. Alle søkene går i
-      // ÉN forespørsel (2026-12-02, shared/trip-query.ts): 0,8 s mot 1,2 s,
-      // og 300-søket venter ikke lenger på hovedsvaret. Det brukes fortsatt
-      // bare når hovedsvaret har et knapt bytte (needsSafer under).
+      // margin selv, eller blar i tid, brukes den alene. Alle søkene går
+      // SAMTIDIG, som egne forespørsler: tre parallelle tok ~490 ms (median,
+      // preview 2.12), like lenge som ett, mens de samme tre i én
+      // samleforespørsel (`{ batch }`) tok ~1000 ms — Entur kjører dem etter
+      // hverandre. 300-søket venter ikke lenger på hovedsvaret, men brukes
+      // fortsatt bare når det har et knapt bytte (needsSafer under).
       const fresh = !opts?.cursor && userSlack === undefined;
       const mainBody = {
         ...tripBody,
@@ -5203,15 +5200,14 @@ export default function TripPlanner() {
       };
       const extraSlacks = fresh ? [...(risky ? [TIGHT_TRANSFER_SLACK] : []), ...EXTRA_TRANSFER_SLACKS] : [];
       const extraBodies = extraSlacks.map((slack) => ({ ...tripBody, transferSlack: slack, numTripPatterns: 8 }));
-      const tripRes = await apiRequest("POST", "/api/trip",
-        extraBodies.length > 0 ? { batch: [mainBody, ...extraBodies] } : mainBody);
-      const tripJson = await tripRes.json();
-      const batchResults: any[] | null = Array.isArray(tripJson?.results) ? tripJson.results : null;
-      const allExtras = extraSlacks.map((slack, i) => ({
-        slack,
-        ps: withFlightCodes((batchResults?.[i + 1]?.data?.trip?.tripPatterns ?? []) as TripPattern[]),
-      }));
-      let tripData = batchResults ? batchResults[0] : tripJson;
+      const extraP = Promise.all(extraBodies.map((b, i) =>
+        apiRequest("POST", "/api/trip", b)
+          .then((r) => r.json())
+          .then((d) => ({ slack: extraSlacks[i], ps: withFlightCodes((d?.data?.trip?.tripPatterns ?? []) as TripPattern[]) }))
+          .catch(() => ({ slack: extraSlacks[i], ps: [] as TripPattern[] }))));
+      const tripRes = await apiRequest("POST", "/api/trip", mainBody);
+      let tripData = await tripRes.json();
+      const allExtras = await extraP;
       // Tomt svar på et nytt søk: Enturs dynamiske vindu er for kort når det
       // ikke går noe i timene rundt tiden («fremme 05:15» fra Åsane ga ingen
       // forslag, mens siste nattbuss er fremme 01:31 — brukertest 1.12).
@@ -5363,13 +5359,7 @@ export default function TripPlanner() {
     // ~0,4–2,8 s per Entur-kall, og svaret ventet på det tregeste i køen).
     // Serveren cacher trip-svar i 5 min, så gjentatte søk koster ikke nye kall.
     for (const p of todo) planBInFlight.current.add(patternKey(p));
-    // Alle plan B-søkene for alle kortene i ÉN forespørsel (2026-12-02);
-    // fetchOne under henter dem fra searchPlanB sin buffer.
     const planBCtx: PlanBCtx = { destination: destinationLocation, modes: selectedModes, walkSpeedKmh };
-    searchPlanB(
-      todo.flatMap((p) => transferTargetLegs(p).map((j) => planBQueryFor(p, j))).filter((q): q is PlanBQuery => q != null),
-      planBCtx,
-    ).forEach((pr) => pr.catch(() => null));
     todo.forEach(async (p) => {
       const k = patternKey(p);
       const fetchOne = async (j: number): Promise<PlanBInfo | null> => {
