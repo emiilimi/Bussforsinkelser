@@ -253,6 +253,8 @@ async function main() {
         const started = Date.now();
         await cdp.send("Page.navigate", { url });
         const normal = await waitStable(cdp, "normal", started);
+        // Reservens søk og svar per bytte — for planb_oracle.mjs (fasiten).
+        rec.planB = await cdp.evaluate("JSON.parse(JSON.stringify(window.__planBDebug ?? null))").catch(() => null);
         let high = null;
         if (normal?.d) {
           const ok = await cdp.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Viktig avtale')); if (!b) return false; b.click(); return true; })()`);

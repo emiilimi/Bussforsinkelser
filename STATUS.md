@@ -5,6 +5,71 @@
 
 **Sist oppdatert**: 2026-12-02
 
+## Endringslogg — 2026-12-04: plan B søker også fra når du står der; «bli sittende» i ord
+
+Emilie 4.12 (Lyderhornsveien → Øvsttun, 3 → Bybanen → 70): «plan B er
+ubrukelig, må da finnes bedre enn å vente 1 halvtime?» Plan C fra Bergen
+busstasjon (mister du 610 10:40) var 610 11:10, fremme 11:41. Søket startet
+da 40-bussen er der (10:35) — og Entur gir bare FØRSTE avgang av hver linje,
+så vi fikk banen 10:41 (som du ikke rekker når du har mistet 610) og ikke
+10:48. Nå går to søk samtidig fra samme sted (`searchPlanB`): ett når bussen
+din er der (så du kan bli sittende) og ett når avgangen du mistet har gått.
+Resultat: «Bybanen 10:48 → gå fra Nesttun sentrum, fremme 11:35». Samme
+mønster lokalt for 11:32-reisen: plan C 12:34 i stedet for 12:41.
+
+«Bli sittende»-planer så ut som en ny avgang (brikke «1 10:54» fra Nesttun
+terminal). Nå står det over tidslinjen: «Bli sittende på Bybanen 1 til
+Nesttun sentrum og gå derfra (24 min)», og under: «Du er på Bybanen 1
+allerede» (`FallbackStep.stayOn`).
+
+**Fasit for plan B (`pipeline/usertest/planb_oracle.mjs`).** I stedet for å
+rette plan B sak for sak når Emilie finner en dårlig en: sveipet lagrer hva
+appen faktisk søkte og valgte (`window.__planBDebug` → `rec.planB` i
+`sweep-*.jsonl`), og fasiten søker samme situasjon med rå kraft — fra hvert
+stopp bussen din går videre til (opptil 12 stopp / 45 min), og fra
+byttestedet 1, 3, 6, 11 og 16 min etter avgangen du mistet, alle med
+`listAll` — og tar den tidligste ankomsten. Den sjekker også plan C (søk fra
+plan B sitt bytte). Avvik ≥ 3 min flagges begge veier: dårligere enn fasiten
+(et hull i søket) eller BEDRE (appen lover noe som ikke går).
+```
+SWEEP_BASE=http://localhost:5006 node pipeline/usertest/sweep.mjs
+node pipeline/usertest/planb_oracle.mjs            # siste sveip med planB
+```
+Første kjøring fant straks en umulig plan: mistet du 70 kl. 07:00 på Nesttun
+terminal, lovet appen 16E kl. 07:00 fra samme holdeplass (fremme 07:21).
+`planBCandidates` godtok avganger `>=` tidspunktet du mistet; nå må de gå
+minst 1 min etter.
+
+Full kjøring (14 reiser med bytter, 76 bytter, 843 Entur-kall) ga 16 avvik.
+Tre generelle grep, ingen spesialtilfeller:
+
+1. **Bussen din er sen når du mister byttet.** Både appen og fasiten regnet
+   «bli sittende» som om bussen var i rute videre — fasiten «fant» f.eks. «bli
+   sittende til Solbakken og ta 1 kl. 22:46» (29–43 min bedre), som bare går om
+   bussen er i rute. Mister du byttet, er bussen minst så sen at den er på
+   byttestedet når avgangen går (`missedMs - whenIso`), og like sen videre.
+   Bli sittende til målet: fremme så mye senere. Bytte lenger fram: det må
+   rekkes med forsinkelsen + gange + 1 min, ellers forkastes forslaget.
+2. **Plan C er et ekte søk** fra reservens eget bytte (`planBQueryFor(best,
+   tIdx, q.banned)`), samme som Plan B-knappen og delt via
+   `planBSearchCache`. Før ble den plukket fra plan B-søkets andre forslag
+   (`nextAfterPlanB`, fjernet): 7 min for sen to ganger, og 3 og 6 min
+   umulig tidlig to ganger (Oslo lufthavn).
+3. Avganger i samme minutt som den du mistet (over).
+
+Etter: 68 bytter, **6 avvik, ingen i plan C**. Det som står igjen er «bli
+sittende og bytt/gå lenger fram» der Entur bare viser forslaget når bussen er
+i rute: med forsinkelsen blir et annet forslag best, men det har Entur ikke
+gitt oss (første avgang per linje). 3–5 min i Bergen/Oslo; 15–29 min i
+Tønsberg, der fasiten blir sittende og går 45 min (ren gange fra byttestedet
+er sperret over 3,25 km, gange etter bussen er det ikke).
+
+**Kostnad: ett reisesøk sender nå opptil ~41 Entur-kall** (målt: Oslo natt,
+41 kall på 5 s; Bergen–Straume uten bytter: 5). To søk per bytte (fra 4.12)
+og plan C per reservebytte. Lokalt sperrer `tripLimiter` (40/min) — sveipet
+fikk 429 på reiser som kom rett etter en stor en. Produksjonen (Cloudflare)
+har ingen egen grense, men Enturs grense gjelder.
+
 ## Endringslogg — 2026-12-02 (2): plan B som ett Entur-søk; samleforespørsel prøvd og forkastet
 
 Emilie: «har du laget en ny edge case-håndtering for plan B nå?» — ja

@@ -737,6 +737,9 @@ Enturs debug-filter) — ikke legg til spesialtilfeller for plan B, se STATUS.md
 2026-12-02 (2). Endrer du modellen eller søket: kjør `pipeline/replay_trips.py`
 (fra worktree/repo med `PARQUET_DIR` til reisedataene) og se at ingen nye
 `APP_FOR_TIDLIG`/`APP_FOR_SENT` dukker opp. Appens valg: `window.__reiseDebug`.
+Plan B/C sjekkes mot en rå-kraft-fasit: sveip (`pipeline/usertest/sweep.mjs`,
+lagrer `window.__planBDebug`) og så `node pipeline/usertest/planb_oracle.mjs`
+— rett avvik den flagger med generelle grep, ikke spesialtilfeller.
 
 **Løst for Ruter (2026-10-10)**: full statistikk i reiseplanleggeren brukte
 ~30 s (varm) til ~83 s (kald sidelast). Nå leses den av ferdige

@@ -1265,6 +1265,9 @@ type FallbackStep = {
   // Vises kun som alternativ (f.eks. buss når gange er raskest) —
   // teller IKKE med i forventet ankomst.
   altOnly: boolean;
+  /** Planen starter med å bli sittende på det du allerede er på — vises som
+   *  det, ikke som en ny avgang (Emilie 4.12: «litt vanskelig å tolke»). */
+  stayOn?: boolean;
 };
 
 /** Planens egen overgangsrisiko — samme empiriske metode som hovedplanen.
@@ -1382,7 +1385,9 @@ function useFallbackChain(opts: {
           break;
         }
         const { makeProb, daysMin } = await analyzePattern(best);
-        steps.push({ pattern: best, needProb, makeProb, daysObservedMin: daysMin, isWalk: false, altOnly: false });
+        const firstT = best.legs[0]?.mode !== "foot" ? best.legs[0] : null;
+        const stayOn = !!firstT && firstT.serviceJourney?.id != null && firstT.serviceJourney.id === q.ownSjId;
+        steps.push({ pattern: best, needProb, makeProb, daysObservedMin: daysMin, isWalk: false, altOnly: false, stayOn });
         needProb = needProb * (1 - makeProb);
         // Neste plan: ryker planens eget bytte, samme søk derfra (Emilie 2.12:
         // «går du fra Nesttun»). Uten bytte kan den ikke ryke.
@@ -1969,8 +1974,7 @@ const planBSearchCache = new Map<string, Promise<TripPattern[]>>();
  *  så treg (målt 2.12). Allerede hentede søk gjenbrukes. */
 function searchPlanB(qs: PlanBQuery[], ctx: PlanBCtx): Promise<TripPattern[]>[] {
   if (planBSearchCache.size > 400) planBSearchCache.clear();
-  return qs.map((q) => {
-    const body = planBBody(q, ctx);
+  const one = (body: ReturnType<typeof planBBody>): Promise<TripPattern[]> => {
     const key = JSON.stringify(body);
     const hit = planBSearchCache.get(key);
     if (hit) return hit;
@@ -1981,6 +1985,22 @@ function searchPlanB(qs: PlanBQuery[], ctx: PlanBCtx): Promise<TripPattern[]>[] 
     pr.catch(() => planBSearchCache.delete(key));
     planBSearchCache.set(key, pr);
     return pr;
+  };
+  return qs.map((q) => {
+    // To søk fra samme sted, samtidig: (1) når bussen din er der — da kan
+    // Entur la deg bli sittende; (2) når avgangen du mistet har gått — det er
+    // da du står der. Entur gir bare den første avgangen av hver linje, så
+    // med bare (1) fikk vi banen 10:41 (rekker du ikke) og ikke 10:48: plan C
+    // ble «vent 30 min på 610» i stedet for «ta banen og gå fra Nesttun»
+    // (Emilie 4.12, Bergen busstasjon).
+    const base = planBBody(q, ctx);
+    const laterMs = q.missedMs + 60_000;
+    if (laterMs <= new Date(q.whenIso).getTime() + 60_000) return one(base);
+    const later = one({ ...base, when: new Date(laterMs).toISOString() });
+    return Promise.all([one(base), later.catch(() => [] as TripPattern[])]).then(([a, b]) => {
+      const seen = new Set(a.map(patternKey));
+      return [...a, ...b.filter((p) => !seen.has(patternKey(p)))];
+    });
   });
 }
 
@@ -2003,8 +2023,23 @@ function planBCandidates(pats: TripPattern[], q: PlanBQuery): TripPattern[] {
     const first = p.legs[fi];
     const sj = first.serviceJourney?.id ?? null;
     if (sj && q.banned.includes(sj)) continue;
-    if (fi === 0 && sj != null && sj === q.ownSjId) { out.push(p); continue; }
-    if (new Date(p.expectedStartTime).getTime() >= q.missedMs) out.push(p);
+    if (fi === 0 && sj != null && sj === q.ownSjId) {
+      // Bli sittende: mister du byttet, er bussen din minst så sen at den er
+      // på byttestedet når avgangen går, og like sen videre. Bytter du lenger
+      // fram, må det neste rekkes med den forsinkelsen; ellers er du fremme
+      // så mye senere (fasiten 4.12: «bli sittende til Solbakken og ta 1
+      // kl. 22:46» gikk bare om bussen var i rute).
+      const lateMin = Math.max(0, (q.missedMs - new Date(q.whenIso).getTime()) / 60000);
+      const k = p.legs.findIndex((l, i) => i > 0 && l.mode !== "foot");
+      if (k < 0) { out.push(lateMin > 0 ? shiftPatternTimes(p, lateMin) : p); continue; }
+      const walkMs = p.legs.slice(1, k).reduce((s, l) => s + (new Date(l.expectedEndTime).getTime() - new Date(l.expectedStartTime).getTime()), 0);
+      const readyMs = new Date(first.expectedEndTime).getTime() + lateMin * 60_000 + walkMs + 60_000;
+      if (new Date(p.legs[k].expectedStartTime).getTime() >= readyMs) out.push(p);
+      continue;
+    }
+    // Minst 1 min etter: mister du 70 kl. 07:00, rekker du heller ikke 16E
+    // kl. 07:00 fra samme holdeplass (fasiten fant det 4.12 - appen lovet 07:21).
+    if (new Date(p.expectedStartTime).getTime() >= q.missedMs + 60_000) out.push(p);
   }
   return out;
 }
@@ -2026,18 +2061,33 @@ function pickPlanB(cands: TripPattern[], missedLineId: string | null): TripPatte
   })[0] ?? null;
 }
 
-/** Ryker plan B sitt eget bytte: det du da er fremme med først blant de
- *  andre forslagene (uten avgangene du da har mistet). */
-function nextAfterPlanB(cands: TripPattern[], chosen: TripPattern): number | null {
-  const lost = new Set(chosen.legs.filter((l) => l.mode !== "foot").slice(1)
-    .map((l) => l.serviceJourney?.id).filter((x): x is string => !!x));
-  const endMs = new Date(chosen.expectedEndTime).getTime();
-  const t = cands
-    .filter((p) => !p.legs.some((l) => l.serviceJourney?.id && lost.has(l.serviceJourney.id)))
-    .map((p) => new Date(p.expectedEndTime).getTime())
-    .filter((ms) => ms > endMs + 60_000)
-    .sort((a, b) => a - b)[0];
-  return t ?? null;
+/**
+ * Reservens søk og svar per bytte i `window.__planBDebug` — fasiten
+ * (pipeline/usertest/planb_oracle.mjs) regner ut det beste mulige med rå kraft
+ * og sammenlikner. Én rad per (forslag, bytte); den siste vinner.
+ */
+function recordPlanBDebug(p: TripPattern, j: number, q: PlanBQuery, ctx: PlanBCtx, best: TripPattern | null, info: PlanBInfo | null) {
+  const w = window as unknown as { __planBDebug?: Record<string, unknown>[] };
+  if (!w.__planBDebug) w.__planBDebug = [];
+  const key = `${patternKey(p)}#${j}`;
+  const legs = (x: TripPattern) => x.legs.map((l) => ({
+    mode: l.mode, code: l.line?.publicCode ?? null, sj: l.serviceJourney?.id ?? null,
+    from: l.fromPlace.quay?.id ?? null, fromName: l.fromPlace.name ?? null,
+    to: l.toPlace.quay?.id ?? null, toName: l.toPlace.name ?? null,
+    start: l.expectedStartTime, end: l.expectedEndTime, dur: l.duration ?? null,
+  }));
+  const row = {
+    key,
+    plan: p.legs.filter((l) => l.mode !== "foot").map((l) => l.line?.publicCode ?? l.mode).join(" → "),
+    planDep: p.expectedStartTime,
+    transferAt: p.legs[j].fromPlace.name ?? null,
+    q: { ...q, missedIso: new Date(q.missedMs).toISOString() },
+    ctx,
+    best: best ? { arr: best.expectedEndTime, legs: legs(best) } : null,
+    nextArr: info?.nextArrMs != null ? new Date(info.nextArrMs).toISOString() : null,
+    pMake: info?.pMake ?? null,
+  };
+  w.__planBDebug = [...w.__planBDebug.filter((r) => r.key !== key), row];
 }
 
 /** Hele reiseforslaget forskjøvet `deltaMin` minutter (ren gange). */
@@ -2807,14 +2857,27 @@ function TransferFallbacks({
     const walkMinutes = Math.round(
       step.pattern.legs.reduce((a, l) => a + (l.mode === "foot" ? l.duration ?? 0 : 0), 0) / 60,
     );
+    // Bli sittende: si det i ord — brikken alene så ut som en ny avgang.
+    const stayLeg = step.stayOn ? step.pattern.legs[0] : null;
+    const afterStay = stayLeg ? step.pattern.legs.slice(1) : [];
+    const stayNext = afterStay.find((l) => l.mode !== "foot");
+    const stayText = stayLeg
+      ? `Bli sittende på ${simpleLegName(stayLeg)} til ${formatStopName(stayLeg.toPlace.name ?? "")}` +
+        (stayNext
+          ? `, bytt til ${simpleLegName(stayNext)}`
+          : walkMinutes > 0 ? ` og gå derfra (${walkMinutes} min)` : "")
+      : null;
     return (
       <div key={k} className="space-y-1.5">
         {lead && <div className="text-xs text-muted-foreground">{lead}</div>}
+        {stayText && <div className="text-[13px] font-semibold leading-snug">{stayText}</div>}
         <TripTimeline pattern={step.pattern} />
         <div className="text-xs text-muted-foreground">
           {step.isWalk
             ? `Gå ${walkMinutes} min fra ${formatStopName(step.pattern.legs[0]?.fromPlace.name ?? "")}`
-            : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
+            : stayLeg
+              ? `Du er på ${simpleLegName(stayLeg)} allerede`
+              : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
           {deltaMin > 0 && ` · ${deltaMin} min senere`}
           {!step.isWalk && step.makeProb < 1 && ` · byttet rekker du ${often(step.makeProb)}`}
         </div>
@@ -5339,7 +5402,10 @@ export default function TripPlanner() {
   // ekstra-søkene typisk 70-bussen fra Nesttun i halvparten av dem. Ett kall
   // per avgang, ikke per forslag (2026-11-18: ~25 → ~8 kall per reisesøk).
   const planBLegCache = useRef(new Map<string, Promise<PlanBInfo | null>>());
-  useEffect(() => { setPlanB(new Map()); planBLegCache.current = new Map(); }, [tripPatterns]);
+  useEffect(() => {
+    setPlanB(new Map()); planBLegCache.current = new Map();
+    (window as unknown as { __planBDebug?: unknown[] }).__planBDebug = [];
+  }, [tripPatterns]);
   const planBRef = useRef(planB);
   planBRef.current = planB;
   const planBInFlight = useRef(new Set<string>());
@@ -5370,6 +5436,7 @@ export default function TripPlanner() {
         try {
           const cands = planBCandidates(await searchPlanB([q], planBCtx)[0], q);
           const best = pickPlanB(cands, q.missedLineId);
+          recordPlanBDebug(p, j, q, planBCtx, best, null);
           if (!best) return null;
           const arrMs = new Date(best.expectedEndTime).getTime();
           const first = best.legs.find((l) => l.mode !== "foot");
@@ -5397,18 +5464,32 @@ export default function TripPlanner() {
                   ? ` til ${formatStopName(last.fromPlace.name ?? "")} og går derfra` : undefined,
           };
           // Har reserven selv bytter, regnes de med: rekker du dem ikke, er
-          // du fremme med det neste forslaget fra samme søk.
-          if (transit.length > 1) {
+          // du fremme med plan C — samme søk fra reservens bytte, akkurat som
+          // Plan B-knappen (deler svaret via planBSearchCache). Før 4.12 ble
+          // plan C plukket fra plan B-søkets andre forslag, og fasiten fant
+          // den både 7 min for sen og umulig tidlig.
+          const tIdx = firstTransferLegIdx(best);
+          if (tIdx >= 0) {
+            const qc = planBQueryFor(best, tIdx, q.banned);
+            const afterP = qc
+              ? searchPlanB([qc], planBCtx)[0]
+                .then((r) => pickPlanB(planBCandidates(r, qc), qc.missedLineId))
+                .then((c) => (c ? new Date(c.expectedEndTime).getTime() : null))
+                .catch(() => null)
+              : Promise.resolve(null);
             // Bare overgangsfilene, og høyst 5 s: svaret venter på reserven,
             // og DuckDB-veien tar 40–110 s (målt: Gausel → Sola sto fast på
             // «Sjekker …» da den ble brukt her). Uten data: som før.
-            const { makeProb } = await Promise.race([
-              planMakeProb(best, resolvedStatsWindow, NO_DUCK),
-              new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
-            ]).catch(() => ({ makeProb: 1 }));
-            const after = nextAfterPlanB(cands, best);
+            const [{ makeProb }, after] = await Promise.all([
+              Promise.race([
+                planMakeProb(best, resolvedStatsWindow, NO_DUCK),
+                new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
+              ]).catch(() => ({ makeProb: 1 })),
+              afterP,
+            ]);
             if (makeProb < 1 && after != null) { info.pMake = makeProb; info.nextArrMs = after; }
           }
+          recordPlanBDebug(p, j, q, planBCtx, best, info);
           return info;
         } catch {
           return null;
