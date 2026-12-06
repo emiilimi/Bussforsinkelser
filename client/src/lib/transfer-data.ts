@@ -87,6 +87,18 @@ export function useTransferIndex(): TransferIndex | null {
   return data ?? null;
 }
 
+/** Som useTransferIndex, men sier også om lesingen er ferdig (`settled`):
+ *  null + settled = indeksen mangler eller feilet, null + !settled = lastes. */
+export function useTransferIndexState(): { index: TransferIndex | null; settled: boolean } {
+  const { data, isFetched } = useQuery({
+    queryKey: ["transfer-index"],
+    queryFn: fetchTransferIndex,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return { index: data ?? null, settled: isFetched };
+}
+
 /** MÅ være lik shard_of() i pipeline/transfer_shards.py. */
 export function transferShardOf(quayRef: string, shards: number): number {
   return crc32(quayRef) % shards;
@@ -110,7 +122,11 @@ function fetchShard(idx: TransferIndex, shard: number): Promise<TransferShard | 
   const url = `${PARQUET_BASE}/${idx.path}/${shard}.json?v=${encodeURIComponent(idx.generatedAt)}`;
   let p = shardCache.get(url);
   if (!p) {
-    p = fetch(url, { cache: "no-cache" })
+    // Vanlig cache, ikke "no-cache": URL-en bærer ?v=<generatedAt>, så innholdet
+    // på en gitt URL endres ikke. Med "no-cache" ble hver shard revalidert mot
+    // R2 på hvert søk (3–17 kall à ~120 KB, målt 2026-12-06). Opplastingen
+    // setter nå også lang Cache-Control på shardene (upload_to_r2.py).
+    p = fetch(url)
       // 404 = ingen avganger for dekkede operatører i den shardet → tom shard
       .then((r) => (r.ok ? (r.json() as Promise<TransferShard>) : r.status === 404 ? emptyShard() : null))
       .catch(() => {

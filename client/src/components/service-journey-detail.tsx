@@ -10,7 +10,8 @@
 // reiseplanleggeren (showPct-prop).
 // ---------------------------------------------------------------------------
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { warmupDuckDB } from "@/hooks/use-duckdb";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { BusLoading } from "@/components/bus-loading";
@@ -132,6 +133,13 @@ export function ServiceJourneyDetail({
     () => Array.from(new Set((sj?.calls ?? []).map((c) => c.quayRef).filter((q): q is string => !!q))),
     [sj],
   );
+
+  // Reisesøket laster ikke lenger DuckDB på forhånd når overgangsfilene dekker
+  // alt (2026-12-06). Tallene her finnes bare i DuckDB, så start den når
+  // brukeren åpner listen.
+  useEffect(() => {
+    if (open) warmupDuckDB();
+  }, [open]);
 
   const { data: statMap } = useQuery<Map<string, SjStopStat>>({
     queryKey: ["duck-sj-stops-full", sjId, lineRef ?? "", journeyQuays.length],

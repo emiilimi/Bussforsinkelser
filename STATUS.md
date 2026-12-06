@@ -5,6 +5,48 @@
 
 **Sist oppdatert**: 2026-12-06
 
+## Endringslogg — 2026-12-06 (2): /reise laster ikke DuckDB når overgangsfilene svarer (`perf/reise-nedlasting`)
+
+Rettet de fire punktene fra målingen under. **Ny måling fant mer enn den
+første:** med 20 s venting etter svaret lastet både produksjonen og preview
+~97 MB i DuckDB-workeren per søk. Det var metodeboksens «Datagrunnlag: … ·
+N dager» (`MIN/MAX(date)` + `COUNT(DISTINCT date)` over ALLE ukefilene, satt
+i gang når DuckDB ble ledig). Hos en bruker som blir stående på sida, går
+det altså ~100 MB i bakgrunnen.
+
+- **DuckDB startes bare ved behov.** Når `transfer/index.json` har
+  `allOperators` (produksjonen), varmes DuckDB IKKE opp ved stoppvalg, og
+  backstoppen i `tripMutation` er borte (et søk fra adresselinja startet før
+  indeksen var lest og varmet DuckDB hver gang). DuckDB startes av: et søk
+  filene ikke dekker (`boardingIsCheap` usann — linje utenfor, eller et lengre
+  vindu enn 35 dager), en filoppslag som feiler (leggtider, persentiler,
+  overganger), og «Vis hele avgangen (alle stopp)» (`ServiceJourneyDetail`,
+  finnes bare i DuckDB). `duckReady` er med i nøklene til
+  `duck-leg-timing`/`duck-trip-delays`, så de regnes på nytt når DuckDB først
+  kommer.
+- **Siste datadag uten DuckDB:** `prefetchManifestDates()` leser
+  `manifest.json` (liten JSON); `latestDataDate()` faller tilbake på den, så
+  `transferCovers` fortsatt avviser utdaterte overgangsfiler.
+- **Metodeboksens datagrunnlag fra manifestet** (`useManifestDateRange`), ikke
+  DuckDB. Dagantallet er tatt bort. `upload_to_r2.py` skriver nå `minDate` i
+  manifestet (radgruppe-statistikk, som `maxDate`); uten feltet brukes ukens
+  mandag.
+- **Overgangsfilene hurtiglagres:** klienten henter shardene uten
+  `cache: "no-cache"` (URL-en har `?v=<generatedAt>`), og `upload_to_r2.py`
+  laster opp overgangs- og linjeshards med `public, max-age=31536000,
+  immutable` (`SHARD_CACHE`). Virker først når opplastingen kjører fra en
+  mappe med denne endringen og shardene er lastet opp på nytt.
+- Bakgrunnsbildet (805 KB, 3 % opasitet) og Nunito (38 KB) er fjernet;
+  lasteanimasjonen bruker sidens skrift.
+
+**Målt** (lokal bygg av grenen med `/api` mot preview, `ttfa.mjs`, 10 søk):
+DuckDB-workeren 0 KB i alle (før: ~97 MB), 1,5–4,1 MB totalt per søk.
+Samme svar som preview: alle kandidater (`dep`, `lines`, `pOnTime`,
+`pInRute`, `pMake`) og løftet identiske for Kringsjå→Skullerud,
+Lyderhornsveien→Øvsttun, Kristiansand→Arendal og Fredrikstad→Sarpsborg
+(`FULLDBG=1` lagrer hele `__reiseDebug`). NB: sammenlikn mot samme `/api`
+— produksjonens `/api/trip` er eldre og ga andre plan B-er.
+
 ## Endringslogg — 2026-12-06: ringlinjer i dataene (beslutning A); målt tid til svar på /reise
 
 **Ringlinjer og sløyfer i innhentingen** (`one_passing_per_side()` i

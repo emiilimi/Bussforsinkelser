@@ -7,7 +7,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { RegionProvider } from "./lib/RegionContext";
 import { IS_REISE } from "./lib/app-mode";
 import { PAX_ENABLED } from "./lib/pax";
-import generatedImage from '@assets/generated_images/minimalist_abstract_transit_map_texture.png';
 
 // Rute-nivå code splitting (juli 2026): sidene lazy-lastes slik at hver rute
 // får sin egen chunk. Uten dette skipte hele appen som ÉN 1,44 MB JS-fil
@@ -89,10 +88,6 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <RegionProvider>
         <TooltipProvider>
-          <div
-            className="fixed inset-0 z-[-1] opacity-[0.03] pointer-events-none mix-blend-multiply"
-            style={{ backgroundImage: `url(${generatedImage})`, backgroundSize: 'cover' }}
-          />
           <Toaster />
           <Suspense fallback={<RouteLoading />}>
             <Router />

@@ -1,7 +1,7 @@
 import { useQuery, useMutation, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import {
-  useParquetQuery, primeParquetMetadata, latestAvailableDate, useLatestDataDate, whenDuckIdle,
+  useParquetQuery, primeParquetMetadata, prefetchManifestDates, useManifestDateRange, latestAvailableDate, useLatestDataDate,
   type QueryOptions,
 } from "@/hooks/use-parquet-query";
 import { warmupDuckDB } from "@/hooks/use-duckdb";
@@ -54,7 +54,7 @@ import { transferStopOptions, rerouteTransfer,
   statsWindowSql, defaultWindowForDayType, stableSjId, stableSjPredicate, legEndPassing, aimedNearClause,
 } from "@/lib/trip-shared";
 import {
-  useTransferIndex, transferCovers, localTransferGapRows, localDelayDistribution, localLegTiming,
+  useTransferIndex, useTransferIndexState, transferCovers, localTransferGapRows, localDelayDistribution, localLegTiming,
 } from "@/lib/transfer-data";
 import {
   type QGrid, type TransferBasis, type ReferenceReliability,
@@ -367,6 +367,9 @@ function useEstimatedLegTimes(
     queryKey: [
       "duck-leg-timing",
       source,
+      // Med: faller overgangsfilene gjennom og DuckDB først startes da (den
+      // lastes ikke lenger på forhånd), regnes det på nytt når den er klar.
+      duckReady,
       // Vinduet MÅ være med: ellers gjenbrukes gamle tall når brukeren bytter
       // statistikkperiode (staleTime er Infinity).
       ...specs.map(s =>
@@ -390,6 +393,7 @@ function useEstimatedLegTimes(
             continue;
           }
           if (!duckReady) {
+            warmupDuckDB(); // filene svarte ikke — DuckDB tar det når den er klar
             out.set(s.key, { p50: null, p80: null, n: 0, method: "none" });
             continue;
           }
@@ -1415,6 +1419,7 @@ function useTripDelayDistribution(
     queryKey: [
       "duck-trip-delays",
       source,
+      duckReady, // se duck-leg-timing
       statsWindowKey(statsWindow),
       ...pairs.map(p => `${p.stopRef}|${p.lineRef}`),
     ],
@@ -1423,7 +1428,10 @@ function useTripDelayDistribution(
       if (source === "local") {
         const local = await localDelayDistribution(pairs, statsWindow).catch(() => null);
         if (local) return local;
-        if (!duckReady) throw new Error("overgangsfilene feilet og DuckDB er ikke klar");
+        if (!duckReady) {
+          warmupDuckDB(); // regnes på nytt når den er klar (duckReady i nøkkelen)
+          throw new Error("overgangsfilene feilet og DuckDB er ikke klar");
+        }
       }
 
       const conditions = pairs
@@ -4767,54 +4775,12 @@ export default function TripPlanner() {
   // Datagrunnlagets omfang — vises i metodeboksen slik at tallene i
   // statistikken alltid kan sjekkes mot hva som faktisk er lastet.
   //
-  // DELT I TO (2026-08-16) etter måling: den gamle spørringen hentet
-  // COUNT(DISTINCT date) + MIN + MAX i én, og brukte **81,6 sekunder** — den
-  // dyreste enkeltspørringen i hele reiseplanleggeren, for en ren
-  // informasjonslinje. MIN/MAX besvares fra parquetens row group-statistikk
-  // og er billig; COUNT(DISTINCT date) må skanne date-kolonnen over ~64 mill.
-  // rader. Se NOTES.md punkt 4.
-  //
-  // 1) Datointervallet. «Billig» viste seg å være betinget: MIN/MAX besvares
-  //    riktignok fra row group-statistikk, men spørringen dekker HELE
-  //    historikken og åpner derfor ALLE ukefilene — også de seks som det
-  //    30-dagers standardvinduet aldri rører. Målt på preview: 28 s, og den
-  //    sto rett foran persentilene i køen. Den er ren informasjon i
-  //    metodeboksen, så den venter nå på at DuckDB er ledig, akkurat som
-  //    dagantallet under.
-  const { data: dataRange } = useQuery<{ min: string; max: string } | null>({
-    queryKey: ["duck-data-range"],
-    enabled: duckReady,
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async () => {
-      const idle = await whenDuckIdle();
-      if (!idle) return null;
-      const rows = await duckQuery(
-        `SELECT MIN(date) AS mind, MAX(date) AS maxd FROM delays_by_stop`,
-      );
-      const r = rows[0] as { mind: string | null; maxd: string | null } | undefined;
-      return r?.mind && r?.maxd ? { min: String(r.mind), max: String(r.maxd) } : null;
-    },
-  });
-
-  // 2) Det eksakte dagantallet fylles inn ETTERPÅ, og først når DuckDB har
-  //    vært helt ledig en stund — se whenDuckIdle(). Det er en ren
-  //    tilleggsopplysning og skal aldri stå foran noe brukeren venter på.
-  const { data: dataDayCount } = useQuery<number | null>({
-    queryKey: ["duck-data-daycount"],
-    enabled: duckReady,
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async () => {
-      const idle = await whenDuckIdle();
-      if (!idle) return null; // aldri rolig nok — la linjen stå uten dagantall
-      const rows = await duckQuery(
-        `SELECT COUNT(DISTINCT date) AS days FROM delays_by_stop`,
-      );
-      const n = Number((rows[0] as { days?: number } | undefined)?.days ?? 0);
-      return n > 0 ? n : null;
-    },
-  });
+  // Fra manifestet (2026-12-06), ikke DuckDB. Før: MIN/MAX(date) og
+  // COUNT(DISTINCT date) over ALLE ukefilene «når DuckDB var ledig» — målt
+  // ~189 MB lastet ned i bakgrunnen for denne ene linjen, og den var grunnen
+  // til at DuckDB i det hele tatt ble startet på søk overgangsfilene dekker.
+  useEffect(() => { prefetchManifestDates(); }, []);
+  const dataRange = useManifestDateRange("by-stop");
 
   // Faktisk siste datadag, målt under metadata-primingen. Ankerpunkt for
   // «Siste N dager» — se resolveStatsWindow(). dataRange (COUNT(DISTINCT date)
@@ -4827,7 +4793,7 @@ export default function TripPlanner() {
   const tripDayType = useMemo(() => computeDayType(departDate), [departDate]);
   // Overgangsfilenes siste dag er siste fallback: da kan standardvinduet løses
   // opp (og statistikken regnes fra filene) før DuckDB i det hele tatt er lastet.
-  const transferIndex = useTransferIndex();
+  const { index: transferIndex, settled: transferIndexSettled } = useTransferIndexState();
   const anchorCandidate = measuredLatest ?? dataRange?.max ?? transferIndex?.to ?? null;
   // Ankeret LÅSES når det finnes reiseforslag på skjermen (2026-11-11).
   // Kildene over lander i ulik rekkefølge: overgangsfilenes siste dag kommer
@@ -5148,7 +5114,12 @@ export default function TripPlanner() {
               m.set(s.key, gapResultFromRows(rows));
             }
           }
-          if (m == null) continue;
+          if (m == null) {
+            // Filene dekker ikke dette forslaget: DuckDB må til. Effekten
+            // kjører igjen når den er klar (duckReady er en avhengighet).
+            if (!duckReady) warmupDuckDB();
+            continue;
+          }
           if (gapGen.current !== gen) return;
           setGapResults((prev) => new Map(prev).set(key, m));
         } catch (err) {
@@ -5162,25 +5133,40 @@ export default function TripPlanner() {
     })();
   }, [duckReady, tripPatterns, expandedKeys, duckQuery, duckStatsFetching, statsWindowId, resolvedStatsWindow, transferIndex]);
 
-  // Lat DuckDB-init: WASM-en (~7 MB gzippet) lastes IKKE ved sidelast lenger.
-  // Start nedlastingen i det øyeblikket brukeren velger et stopp — da
-  // overlapper den med at brukeren fyller ut resten av søket, og statistikken
-  // er (som regel) klar når reiseforslagene kommer.
+  // Lat DuckDB-init: WASM-en (~6 MB) lastes IKKE ved sidelast.
+  //
+  // Fra 2026-12-06 lastes den heller ikke ved stoppvalg når overgangsfilene
+  // dekker alle operatører (allOperators — slik produksjonen bygges): da svarer
+  // filene på alt reisesøket trenger, og målt mot sentur.no ble DuckDB likevel
+  // lastet ned på HVERT søk (5,3 MB wasm + 0,7 MB parquet-utvidelse, ferdig
+  // først etter at svaret sto) uten at noe brukte den. Nå hentes bare
+  // manifestet (siste datadag, så transferCovers kan avvise utdaterte filer),
+  // og DuckDB startes av det som faktisk trenger den: et søk filene ikke
+  // dekker (effekten under), en fil som feiler, eller «alle stopp» for en
+  // avgang (ServiceJourneyDetail).
+  const filesCoverEverything = !!transferIndex?.allOperators;
   useEffect(() => {
     if (!fromStop && !toStop) return;
+    prefetchManifestDates();
+    if (!transferIndexSettled || filesCoverEverything) return;
+    // Uten (fullstendige) overgangsfiler: varm opp som før, mens brukeren
+    // fyller ut resten av søket.
     warmupDuckDB();
     // …og les parquet-footerne med det samme. Uten dette betaler den første
     // spørringen etter «Finn reise» hele metadata-kostnaden (målt 45 s kald
     // mot ~5 s varm) — se primeParquetMetadata(). Kun "by-stop": alle
-    // spørringene på denne siden filtrerer på stop_ref.
-    //
-    // Primes med SAMME vindulengde som standardspørringene bruker, slik at vi
-    // ikke åpner ukefiler ingen skal lese. Vi sender ANTALL DAGER, ikke en
-    // ferdig dato: ankeret (siste datadag) kommer fra manifestet, som ikke er
-    // lest ennå på dette tidspunktet — se primeParquetMetadata. Utvider
-    // brukeren vinduet senere, åpnes de resterende filene da, inkrementelt.
+    // spørringene på denne siden filtrerer på stop_ref. Samme vindulengde som
+    // standardspørringene, så vi ikke åpner ukefiler ingen skal lese.
     primeParquetMetadata("by-stop", DEFAULT_STATS_WINDOW_DAYS);
-  }, [fromStop, toStop]);
+  }, [fromStop, toStop, transferIndexSettled, filesCoverEverything]);
+
+  // Et søk filene ikke dekker (en linje utenfor, eller et lengre
+  // statistikkvindu enn filene har): start DuckDB nå.
+  useEffect(() => {
+    if (tripPatterns.length === 0 || boardingIsCheap || !transferIndexSettled) return;
+    warmupDuckDB();
+    primeParquetMetadata("by-stop", DEFAULT_STATS_WINDOW_DAYS);
+  }, [tripPatterns, boardingIsCheap, transferIndexSettled]);
 
   // Count total DuckDB observations for transparency display
   const duckObservationCount = useMemo(() => {
@@ -5211,7 +5197,9 @@ export default function TripPlanner() {
   const tripMutation = useMutation({
     mutationFn: async (opts?: { cursor: string; dir: "earlier" | "later" }) => {
       if (!fromStop || !toStop) throw new Error("Velg fra og til");
-      warmupDuckDB(); // backstop — normalt allerede varmet ved stoppvalg
+      // Ingen DuckDB-backstop her lenger: et søk rett fra adresselinja starter
+      // før overgangsindeksen er lest, og da startet den DuckDB hver gang.
+      // Effekten etter søket (boardingIsCheap) gjør det når det trengs.
 
       // Build dateTime ISO string from date + time, with local timezone offset
       const localDate = new Date(`${departDate}T${departTime}:00`);
@@ -6497,6 +6485,8 @@ export default function TripPlanner() {
                     ? "Statistikk klar"
                     : duckLoading
                     ? "Laster statistikk…"
+                    : duckIdle && filesCoverEverything
+                    ? "Statistikk fra ferdigberegnede filer"
                     : duckIdle
                     ? "Statistikk lastes ved søk"
                     : "Statistikk utilgjengelig akkurat nå"}
@@ -6519,13 +6509,12 @@ export default function TripPlanner() {
                 {dataRange && (
                   <span
                     className="text-[10px] text-muted-foreground/70"
-                    title="Perioden med rådata som er lastet i nettleseren — alle 'N dager'-tall i statistikken er begrenset av dette. Det eksakte dagantallet telles opp i bakgrunnen og fylles inn når nettleseren er ferdig med resten."
+                    title="Perioden vi har rådata for — alle 'N dager'-tall i statistikken er begrenset av dette."
                   >
                     Datagrunnlag:{" "}
                     {new Date(dataRange.min).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })}
                     –
                     {new Date(dataRange.max).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })}
-                    {dataDayCount != null && ` · ${dataDayCount} dager`}
                   </span>
                 )}
               </div>

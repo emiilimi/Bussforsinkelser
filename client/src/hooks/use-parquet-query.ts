@@ -43,7 +43,7 @@ const DEFAULT_FAMILY: DelayFamily = "by-stop";
 // maxDate: siste dato i filen, skrevet av pipelinen fra parquetens
 // radgruppe-statistikk. Valgfri — et manifest fra før dette feltet fantes
 // fungerer som før (se latestAvailableDate).
-type ManifestEntry = string | { name: string; md5?: string; maxDate?: string };
+type ManifestEntry = string | { name: string; md5?: string; maxDate?: string; minDate?: string };
 
 type RegisteredFile = {
   url: string;
@@ -301,7 +301,66 @@ export function primeParquetMetadata(
  * 7. august) ga «Siste 7 dager» bare 5 dager, og tidlig i uka ned mot 1.
  */
 export function latestDataDate(family: DelayFamily = DEFAULT_FAMILY): string | null {
-  return measuredLatestDate.get(family) ?? manifestMaxDate(family);
+  return measuredLatestDate.get(family) ?? manifestMaxDate(family) ?? prefetchedMaxDate.get(family) ?? null;
+}
+
+// Siste datadag per familie, lest av manifestet UTEN å starte DuckDB
+// (2026-12-06). Reiseplanleggeren trenger bare datoen — for å vite om
+// overgangsfilene er ferske nok (transferCovers) og for å forankre «siste N
+// dager». Før dette fikk den datoen først når DuckDB-WASM (~6 MB) var lastet
+// og filene registrert, og DuckDB ble derfor lastet ned på hvert søk selv når
+// overgangsfilene svarte på alt.
+const prefetchedMaxDate = new Map<DelayFamily, string>();
+const prefetchedMinDate = new Map<DelayFamily, string>();
+let manifestPrefetch: Promise<void> | null = null;
+
+/** Datagrunnlagets første og siste dag, fra manifestet (prefetchManifestDates). */
+export function useManifestDateRange(family: DelayFamily = DEFAULT_FAMILY): { min: string; max: string } | null {
+  const read = () => {
+    const min = prefetchedMinDate.get(family);
+    const max = prefetchedMaxDate.get(family);
+    return min && max ? { min, max } : null;
+  };
+  const [value, setValue] = useState(read);
+  useEffect(() => {
+    const listener = () => setValue((prev) => {
+      const next = read();
+      return prev?.min === next?.min && prev?.max === next?.max ? prev : next;
+    });
+    latestDateListeners.add(listener);
+    listener();
+    return () => { latestDateListeners.delete(listener); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [family]);
+  return value;
+}
+
+/** Les manifestet (liten JSON) og publiser siste datadag. Idempotent. */
+export function prefetchManifestDates(): Promise<void> {
+  if (manifestPrefetch) return manifestPrefetch;
+  const url = PARQUET_BASE.includes("/api/parquet")
+    ? `${PARQUET_BASE}/manifest`
+    : `${PARQUET_BASE}/manifest.json`;
+  manifestPrefetch = fetch(url, { cache: "no-cache" })
+    .then((r) => (r.ok ? (r.json() as Promise<ManifestEntry[]>) : []))
+    .then((entries) => {
+      for (const e of entries ?? []) {
+        if (typeof e === "string" || !e.maxDate) continue;
+        const parsed = parseFileName(e.name);
+        if (!parsed) continue;
+        const cur = prefetchedMaxDate.get(parsed.family);
+        if (!cur || e.maxDate > cur) prefetchedMaxDate.set(parsed.family, e.maxDate);
+        // minDate finnes i manifester fra 2026-12-06; eldre: ukens mandag.
+        const min = e.minDate ?? weekDateRange(parsed.week)[0];
+        const curMin = prefetchedMinDate.get(parsed.family);
+        if (!curMin || min < curMin) prefetchedMinDate.set(parsed.family, min);
+      }
+      for (const l of Array.from(latestDateListeners)) l();
+    })
+    .catch(() => {
+      manifestPrefetch = null; // tillat nytt forsøk
+    });
+  return manifestPrefetch;
 }
 
 /**
