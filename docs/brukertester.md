@@ -86,6 +86,11 @@ mobilbredde). Status: ✅ rettet · 🟡 trenger beslutning · 🔍 under arbeid
   plattformer er en blanding. Riktig fiks: ny nøkkel i ingest (f.eks.
   passeringsnummer) → endret parquet-skjema → må gjennom deploy-rekkefølgen
   (R2 før kode). Stor endring; foreslår å ta den etter testrundene.
+  ✅ **6.12 — løst uten ny nøkkel**: ankomst og avgang tas hver fra ÉN
+  passering (`one_passing_per_side()` i `ingest.py`), ikke snitt. Ingen
+  skjemaendring. Målt 3.12: 68 % av ankomstparene på slike plattformer var
+  blandinger, nå 0 utenom passeringer innen 3 min. Se STATUS.md 2026-12-06.
+  Gjenstår bare hvis vi vil ha med SENERE passeringer (i dag: første).
 - **C. fornerder.sentur.no** — koden gjør nå den tekniske visningen til
   standard på det domenet. Domenet må legges til som custom domain på
   Cloudflare-workeren (Emilie).

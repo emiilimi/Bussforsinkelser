@@ -528,10 +528,12 @@ function dirClause(sjId: string | null, quayRef: string | null): string {
  *
  * Hvorfor: ringlinjer og sløyfebusser passerer samme plattform to ganger med
  * samme avgangs-id (T-bane 5 er på Nationaltheatret 13:48 og 14:14). Ingest
- * slår passeringene sammen til én rad med den FØRSTE rutetiden, så en ren
+ * har bare én rad per plattform: ankomst og avgang er hver fra FØRSTE
+ * passering med måling (før 6.12: en blanding av passeringene). En ren
  * id-match brukte gal passering og viste f.eks. ankomst 13:49 mot en avgang
  * 14:21 — «100 %» hver dag. Med vernet faller slike overganger tilbake til
- * nivå 2/3. Må være lik AIMED_MATCH_TOL_MIN-bruken i transfer-data.ts.
+ * nivå 2/3. Må være lik AIMED_MATCH_TOL_MIN-bruken i transfer-data.ts og
+ * PASSING_GAP_MIN i pipeline/ingest.py.
  */
 export const AIMED_MATCH_TOL_MIN = 3;
 

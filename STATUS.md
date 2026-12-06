@@ -3,7 +3,52 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-01
+**Sist oppdatert**: 2026-12-06
+
+## Endringslogg — 2026-12-06: ringlinjer i dataene (beslutning A); målt tid til svar på /reise
+
+**Ringlinjer og sløyfer i innhentingen** (`one_passing_per_side()` i
+`pipeline/ingest.py`, gjelder også `ingest_lite`). `journey_stop_daily` har én
+rad per (dato, avgang, plattform). Når en avgang er innom samme plattform flere
+ganger, ble passeringene slått sammen med første rutetid *i radenes tilfeldige
+rekkefølge* og SNITTET av forsinkelsene. Målt på 3.12 (1,73 mill. aktive
+rader, alle operatører, hentet fra BQ; `pipeline/analysis/ring_passings.py`):
+5 618 plattform-avganger (2 968 avganger, 4,3 %) har flere passeringer — RUT 5
+1 572, AKT 3003 239, FIN 6030 100 … — median 26 min mellom. **68 % av
+ankomstparene og 64 % av avgangsparene** (rutetid + forsinkelse) på slike
+plattformer beskrev ingen faktisk passering; snittet bommet med median 0,6 /
+p90 2,6 / maks 67 min.
+
+Nå kommer ankomstparet fra første passering med målt ankomst, avgangsparet fra
+første med målt avgang, stopptiden fra første med stopptid. Sløyfer (start og
+slutt på samme plattform) får avgang fra start og ankomst ved slutt, som før,
+men uten snitt. Rader innen 3 min (`PASSING_GAP_MIN` = `AIMED_MATCH_TOL_MIN`)
+er samme passering og snittes som før. Avspilt på 3.12 mot gammel kode: samme
+1 721 664 rader og nøkler, samme antall ankomster/avganger, 1 av 1 716 046
+vanlige rader endret (togdublett med samme sekvensnummer), par som ikke stemmer
+med én passering 3 817 → 209 (alle innen 3 min). Ingen skjemaendring, ingen
+deploy-rekkefølge. Appens rutetidsvern beholdes: et legg på en SENERE
+passering faller fortsatt tilbake til nivå 2/3 — nå mot en ren rad i stedet for
+en blanding. Ukefilene i R2 har blandingsradene til de eldes ut
+(overgangsfilene 35 dager). **Virker først når grenen er flettet inn i
+hovedmappa** (nattjobben kjører derfra).
+
+**Tid til svar på /reise (produksjon, 6.12, 10 søk, kald nettleser, 375 px;
+`pipeline/usertest/ttfa.mjs`).** Svaret (`__reiseDebug`) kom etter 1,1–3,4 s
+på rask linje og 1,6–5,8 s med strupet 4G (8 Mbit/s, 150 ms); kortene står
+etter 1,1–3,0 s. Det som koster:
+1. **DuckDB lastes ned på hvert søk.** `warmupDuckDB()` +
+   `primeParquetMetadata()` ved stoppvalg (trip-planner.tsx) henter
+   `duckdb-eh.wasm` (5,3 MB) og parquet-utvidelsen (0,7 MB) i workeren, ETTER
+   at svaret står, selv om overgangsfilene dekker svaret. 8–10 MB per søk i
+   stedet for ~2 MB. Synes bare med `Target.setAutoAttach` — vanlig
+   nettverkslogg viser ikke workerens kall.
+2. `minimalist_abstract_transit_map_texture.png` (805 KB, App.tsx) lastes på
+   hver side og vises med 3 % opasitet.
+3. Overgangsfilene: 3–17 per søk, median 120 KB br-komprimert (~800 KB rå),
+   `Cache-Control: no-cache` selv om URL-en har `?v=`.
+4. Nunito-fonten (38 KB) lastes i index.html; brukes bare i `bus-loading.tsx`.
+
 
 ## Endringslogg — 2026-12-01 (2): brukertest mot produksjon, reservens eget bytte
 

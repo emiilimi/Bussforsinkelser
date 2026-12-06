@@ -586,6 +586,68 @@ def refresh_stop_hourly_profile(conn: sqlite3.Connection) -> None:
     )
 
 
+JSD_GROUP_KEY = ["serviceJourneyId", "lineRef", "directionRef", "stopPointRef", "vehicleMode"]
+# Samme som AIMED_MATCH_TOL_MIN i client/src/lib/trip-shared.ts: innenfor
+# denne avstanden i rutetid kan appen uansett ikke skille to passeringer.
+PASSING_GAP_MIN = 3
+
+
+def one_passing_per_side(act: pd.DataFrame) -> pd.DataFrame:
+    """Når en avgang er innom samme plattform flere ganger, skal ankomsten og
+    avgangen i journey_stop_daily hver komme fra ÉN faktisk passering.
+
+    journey_stop_daily har én rad per (dato, avgang, plattform). Før 2026-12-06
+    ble passeringene slått sammen med FØRSTE rutetid (i radenes tilfeldige
+    rekkefølge, ikke engang første passering) og SNITTET av forsinkelsene — en
+    rad som ikke beskrev noen passering. Ringlinjer (T-bane 5 er på
+    Nationaltheatret 13:48 og 14:14) og sløyfebusser (start og slutt på samme
+    plattform) fikk dermed blandingstall.
+
+    Nå: ankomstparet (aimed_arrival + delay_arrival_min) tas fra den FØRSTE
+    passeringen som har en målt ankomst, avgangsparet fra den første som har en
+    målt avgang, og stopptiden fra den første som har en stopptid. Appen leser
+    ankomst og avgang hver for seg og sjekker rutetiden
+    (`AIMED_MATCH_TOL_MIN` i trip-shared.ts), så et legg som gjelder en senere
+    passering faller tilbake til sammenlignbare avganger i stedet for å regne
+    med en blandet verdi. For en sløyfe blir det avgang fra start og ankomst ved
+    slutt — som før, men nå uten snitt. Antall rader er uendret.
+
+    En ny passering begynner når rutetiden er mer enn PASSING_GAP_MIN etter
+    forrige rad for samme plattform på samme avgang. Rader nærmere enn det
+    (ankomst og avgang meldt som to sekvensnumre, dubletter i feeden) er SAMME
+    passering og snittes som før. Målt 3.12.2026 (1,73 mill. aktive rader):
+    5 618 plattform-avganger hadde flere passeringer (RUT 5: 1 572), 95 % med
+    mer enn 3 min mellom; snittet bommet med median 0,6 og p90 2,6 min (maks 67)
+    på første passerings forsinkelse.
+    """
+    key = JSD_GROUP_KEY
+    act = act.sort_values(key + ["sequenceNr"], kind="stable")
+    grp = [act[k] for k in key]
+    aimed = act["aimed_dep_ts"].fillna(act["aimed_arr_ts"])
+    gap_min = (aimed - aimed.groupby(grp, sort=False).shift()).dt.total_seconds() / 60
+    passing = (gap_min > PASSING_GAP_MIN).astype("int64").groupby(grp, sort=False).cumsum()
+    if not (passing > 0).any():
+        return act
+    act = act.copy()
+    big = 1_000_000
+    sides = (
+        (act["delay_arrival_min"].notna(), act["aimed_arr_ts"].notna(), ["aimed_arr_ts", "delay_arrival_min"]),
+        (act["delay_departure_min"].notna(), act["aimed_dep_ts"].notna(), ["aimed_dep_ts", "delay_departure_min"]),
+        (act["dwell_time_sec"].notna(), act["dwell_time_sec"].notna(), ["dwell_time_sec"]),
+    )
+    for measured, has_aimed, cols in sides:
+        # Tidligste passering med målt verdi; uten måling: tidligste med rutetid.
+        score = passing + big * (~measured).astype("int64") + big * (~has_aimed).astype("int64")
+        other = score != score.groupby(grp, sort=False).transform("min")
+        for c in cols:
+            act.loc[other, c] = pd.NaT if c.endswith("_ts") else float("nan")
+    multi = passing.groupby(grp, sort=False).transform("max") > 0
+    log.info("  journey_stop_daily: %d plattform-avganger passerer samme plattform flere ganger "
+             "(ringlinjer/sløyfer) — ankomst og avgang hver fra én passering, ikke snitt",
+             act.loc[multi, key].drop_duplicates().shape[0])
+    return act
+
+
 def upsert_journey_stop_daily(conn: sqlite3.Connection, date_str: str, df: pd.DataFrame, day_type: str) -> None:
     """Insert raw per-journey per-stop delay rows for one calendar day (all included modes).
 
@@ -615,6 +677,7 @@ def upsert_journey_stop_daily(conn: sqlite3.Connection, date_str: str, df: pd.Da
     act = act[act["serviceJourneyId"].notna() & act["sequenceNr"].notna()].copy()
     if act.empty:
         return
+    act = one_passing_per_side(act)
 
     # Forhåndsberegn per-rad-kolonner (vektorisert) slik at selve
     # groupby().agg()-kallet under blir en ren C-operasjon uten Python-løkke.
@@ -623,11 +686,8 @@ def upsert_journey_stop_daily(conn: sqlite3.Connection, date_str: str, df: pd.Da
     dwell = act["dwell_time_sec"]
     act["_dwell_bounded"] = dwell.where((dwell >= 0) & (dwell <= 600))
 
-    grouped = act.groupby(
-        ["serviceJourneyId", "lineRef", "directionRef", "stopPointRef", "vehicleMode"],
-        sort=False,
-    ).agg(
-        stop_sequence=("sequenceNr", "first"),
+    grouped = act.groupby(JSD_GROUP_KEY, sort=False).agg(
+        stop_sequence=("sequenceNr", "min"),
         # .first()/.mean() hopper naturlig over NaN/None — samme oppførsel
         # som de manuelle .dropna()-kallene i den gamle løkken.
         aimed_arrival=("_aimed_arrival_str", "first"),
