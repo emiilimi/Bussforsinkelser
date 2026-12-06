@@ -218,8 +218,33 @@ def max_date_of_file(path: Path) -> str | None:
         return None
 
 
+def min_date_of_file(path: Path) -> str | None:
+    """Første dato i en parquet-fil — som max_date_of_file, bare min.
+
+    Reiseplanleggerens metodeboks viser «data fra … til …». Den hentet det med
+    MIN/MAX + COUNT(DISTINCT date) i DuckDB over ALLE ukefilene — målt
+    2026-12-06: ~189 MB lastet ned i bakgrunnen for én informasjonslinje."""
+    try:
+        import pyarrow.parquet as pq
+
+        md = pq.ParquetFile(path).metadata
+        col = md.schema.names.index("date")
+        best: str | None = None
+        for rg in range(md.num_row_groups):
+            stats = md.row_group(rg).column(col).statistics
+            if stats is None or stats.min is None:
+                continue
+            value = str(stats.min)
+            if best is None or value < best:
+                best = value
+        return best
+    except Exception as exc:  # noqa: BLE001
+        log.warning("  Kunne ikke lese minDate fra %s: %s", path.name, exc)
+        return None
+
+
 def generate_manifest(parquet_dir: Path) -> list[dict]:
-    """Returner sortert liste over {name, md5, maxDate} for .parquet-filer
+    """Returner sortert liste over {name, md5, maxDate, minDate} for .parquet-filer
     (nyeste KEEP_WEEKS).
 
     md5 brukes av klienten som cache-buster (?v=md5) slik at nettleseren
@@ -237,6 +262,9 @@ def generate_manifest(parquet_dir: Path) -> list[dict]:
         max_date = max_date_of_file(f)
         if max_date:
             entry["maxDate"] = max_date
+        min_date = min_date_of_file(f)
+        if min_date:
+            entry["minDate"] = min_date
         out.append(entry)
     return out
 
@@ -291,6 +319,10 @@ def main():
     # URL endres aldri → trygt med lang cache. Manifestet må alltid revalideres.
     PARQUET_CACHE = "public, max-age=31536000, immutable"
     MANIFEST_CACHE = "no-cache"
+    # Overgangs- og linjefilene hentes med ?v=<generatedAt> fra sin index.json
+    # (som er no-cache) → samme regel som parquet. Var no-cache fram til
+    # 2026-12-06, så nettleseren revaliderte hver shard på hvert søk.
+    SHARD_CACHE = PARQUET_CACHE
 
     if not args.prod_db:
         # ---------- Parquet + manifest ----------
@@ -429,7 +461,7 @@ def main():
                     futures = [
                         ex.submit(upload_file, s3, bucket, tp,
                                   tp.relative_to(PARQUET_DIR).as_posix(),
-                                  False, False, MANIFEST_CACHE, True)
+                                  False, False, SHARD_CACHE, True)
                         for tp in t_files
                     ]
                     for done, fut in enumerate(as_completed(futures), 1):
@@ -465,7 +497,7 @@ def main():
                     futures = [
                         ex.submit(upload_file, s3, bucket, lp,
                                   lp.relative_to(PARQUET_DIR).as_posix(),
-                                  False, False, MANIFEST_CACHE, True)
+                                  False, False, SHARD_CACHE, True)
                         for lp in l_files
                     ]
                     for done, fut in enumerate(as_completed(futures), 1):
