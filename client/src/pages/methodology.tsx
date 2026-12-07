@@ -852,7 +852,7 @@ export default function Methodology() {
               where={[
                 ["D", "historiske dager der BEGGE avgangene faktisk gikk"],
                 ["gap_d", "faktisk avgang − faktisk ankomst, den dagen"],
-                ["margin", "1 min: du må være på holdeplassen minst ett minutt før bussen går"],
+                ["margin", "1 min: du må være på holdeplassen minst ett minutt før bussen går. 0 min for T-bane til T-bane uten gange"],
               ]}
             >
               Ren opptelling, ikke en modell: vi antar ingen fordeling, teller bare
@@ -1348,7 +1348,8 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <>
           <p>Hos Entur er et bytte enten mulig eller ikke: det må være minst 2 min ekstra i tillegg
             til gangtiden. Vi teller i stedet dagene der den faktiske ankomsten og den faktiske
-            avgangen ga deg gangtiden pluss 1 minutt.</p>
+            avgangen ga deg gangtiden pluss 1 minutt (T-bane til T-bane uten gange: bare at du var
+            der før toget gikk, se under).</p>
           <p>Har vi sett de to avgangene dine bare få dager, blir en ren opptelling for usikker
             (1 av 1 dag er «100 %»). Da blander vi inn et bredere utvalg: nærmeste avgang av hver
             linje samme dag, innen en time. Som regel er det dine egne avganger, men utvalget tar
@@ -1367,6 +1368,17 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         certainty: "tested",
         basis: <>vi har latt som om én dag om gangen var ukjent og spådd den, 146 602 ganger for 4 082
           ekte bytter. Denne blandingen var best eller delt best uansett hvor mange dager vi hadde.</>,
+        href: "#overgang",
+      },
+      {
+        title: "T-bane til T-bane uten gange",
+        what: <p>Bytter du mellom to T-baner uten å gå (samme plattform eller rett over), regner vi
+          byttet som rukket så lenge du er der før toget går. Vi krever ikke 1 minutt ekstra, som vi
+          gjør ellers. Du går rett av det ene toget og på det andre.</p>,
+        assumption: <>at du rekker over plattformen på den tiden toget står med åpne dører.</>,
+        certainty: "assumed",
+        basis: <>et valg (7. desember 2026), ikke målt. Det gjelder bare når Entur ikke har noe
+          gangledd mellom de to T-banene.</>,
         href: "#overgang",
       },
       {

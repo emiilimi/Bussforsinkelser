@@ -234,6 +234,22 @@ const SPRINT_MARGIN_MIN = SPRINT_MARGIN_SEC / 60;
  *  Brukes i prosenten på kortet, poengsummen, P80 og plan B. */
 const TRANSFER_MARGIN_MIN = 1;
 
+/** Marginen et bytte krever utover gangtiden. T-bane → T-bane uten gange
+ *  (samme plattform eller rett over) krever 0 min (Emilie 2026-12-07: «Dersom
+ *  det ikke er gange, kan margin for å rekke byttet på T-bane være 0 min»);
+ *  alt annet TRANSFER_MARGIN_MIN. Fasiten i replay_trips.py teller allerede
+ *  et bytte som rukket med 0 min, uansett transportmiddel. */
+function requiredMarginMin(legA: TripLeg, legB: TripLeg, walkMin: number): number {
+  return walkMin <= 0 && legA.mode === "metro" && legB.mode === "metro" ? 0 : TRANSFER_MARGIN_MIN;
+}
+
+/** requiredMarginMin per bytte i reisen, i samme rekkefølge som transferWalkTimes. */
+function transferMargins(pattern: TripPattern): number[] {
+  const transit = pattern.legs.filter((l) => l.mode !== "foot");
+  const walks = transferWalkTimes(pattern);
+  return walks.map((w, t) => requiredMarginMin(transit[t], transit[t + 1], w));
+}
+
 // ---------------------------------------------------------------------------
 // DuckDB helpers
 // ---------------------------------------------------------------------------
@@ -1251,6 +1267,7 @@ async function planMakeProb(
   let daysMin: number | null = null;
   const specs = buildTransferSpecsForPattern(pattern, statsWindow);
   const walks = transferWalkTimes(pattern);
+  const margins = transferMargins(pattern);
   for (let t = 0; t < specs.length; t++) {
     let gaps: number[] = [];
     let ownGaps: number[] = [];
@@ -1265,7 +1282,7 @@ async function planMakeProb(
     if (gaps.length > 0) {
       // Samme samlede estimat som hovedplanen (se shrunkProb)
       // Samme margin som hovedplanens «Rekker du byttet» (probs.default)
-      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + TRANSFER_MARGIN_MIN);
+      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + (margins[t] ?? TRANSFER_MARGIN_MIN));
       makeProb *= Math.max(0, p);
       daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
     }
@@ -2263,6 +2280,9 @@ type TransferInfo = {
   walkTime: number;       // gangtid mellom A og B (minutter)
   sprintWalkTime: number; // gangtid skalert til spurt-tempo
   probs: TransferProbs;   // 3 empiriske sannsynligheter, -1 = ukjent
+  /** Margin byttet krever utover gangtiden (requiredMarginMin): 0 for
+   *  T-bane → T-bane uten gange, ellers TRANSFER_MARGIN_MIN. */
+  marginMin: number;
   daysObserved: number;   // antall historiske dager gapet er observert
   source: TransferGapSource;
   fromLine: string | null;
@@ -2311,7 +2331,8 @@ function LiveTransferText({ info }: { info: TransferInfo }) {
   const inName = info.fromLine ? `linje ${info.fromLine}` : "avgangen du kommer med";
   const outName = info.toLine ? `linje ${info.toLine}` : "avgangen du bytter til";
   const margin = info.buffer - info.walkTime;
-  const leeway = margin - TRANSFER_MARGIN_MIN;
+  const need = info.marginMin;
+  const leeway = margin - need;
   const pct = Math.round(info.probs.default * 100);
   // Utgående side uten sanntid og uten historikk regnes som i rute (trip-model).
   const outVaries = live.to || live.toHasHistory;
@@ -2335,9 +2356,13 @@ function LiveTransferText({ info }: { info: TransferInfo }) {
         ? (inWhen === outWhen
           ? `kommer ${inName} senere og går ${outName} tidligere ${inWhen}`
           : `kommer ${inName} senere ${inWhen} og går ${outName} tidligere ${outWhen}`) +
-          `, kan de til sammen spise opp mer enn ${minText(leeway)} av de ${minText(margin)} minuttene, og da har du under ${TRANSFER_MARGIN_MIN} min igjen.`
-        : `kommer ${inName} mer enn ${minText(leeway)} min senere ${inWhen}, har du under ${TRANSFER_MARGIN_MIN} min igjen.`)
-      : `Etter planen har du under ${TRANSFER_MARGIN_MIN} min til overs, så byttet holder bare når ${inName} kommer tidligere ${inWhen}` +
+          (need > 0
+            ? `, kan de til sammen spise opp mer enn ${minText(leeway)} av de ${minText(margin)} minuttene, og da har du under ${need} min igjen.`
+            : `, kan de til sammen spise opp alle de ${minText(margin)} minuttene, og da går ${outName} før du er der.`)
+        : need > 0
+          ? `kommer ${inName} mer enn ${minText(leeway)} min senere ${inWhen}, har du under ${need} min igjen.`
+          : `kommer ${inName} mer enn ${minText(margin)} min senere ${inWhen}, går ${outName} før du er der.`)
+      : `Etter planen har du ${need > 0 ? `under ${need} min` : "ingenting"} til overs, så byttet holder bare når ${inName} kommer tidligere ${inWhen}` +
         (outVaries ? ` eller ${outName} går senere ${outWhen}.` : ".");
 
   const measured = live.measuredDays > 0
@@ -2406,7 +2431,11 @@ function TransferAnalysisDialog({
         {info.probs.default >= 0 && (info.model.basis === "marginal" || info.model.basis === "reference" || info.model.basis === "live") ? (
           <div className="flex flex-col gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">Rekker byttet med minst {TRANSFER_MARGIN_MIN} min til overs:</span>
+              <span className="text-muted-foreground">
+                {info.marginMin > 0
+                  ? <>Rekker byttet med minst {info.marginMin} min til overs:</>
+                  : <>Rekker byttet (T-bane til T-bane uten gange, ingen margin trengs):</>}
+              </span>
               {probabilityBadge(info.probs.default)}
             </div>
             {info.model.basis === "live" ? (
@@ -2454,7 +2483,7 @@ function TransferAnalysisDialog({
               </span>
 
               {([
-                [`Med ${TRANSFER_MARGIN_MIN} min margin:`, "default"],
+                [`Med ${info.marginMin} min margin:`, "default"],
                 [`Spurt (${sprintSpeedKmh.toFixed(1)} km/t + ${SPRINT_MARGIN_SEC} sek):`, "sprint"],
               ] as const).map(([label, key]) => (
                 <Fragment key={key}>
@@ -2481,7 +2510,7 @@ function TransferAnalysisDialog({
               treffer som regel din egen avgang, og gir mest ekstra data på dager din avgang ikke
               gikk. Merket på kortet og totalen bruker et <strong>veid snitt</strong>: dine{" "}
               {info.actual.days} dager teller fullt, de sammenlignbare som {POOL_PRIOR_DAYS} dager
-              {info.probs.default >= 0 && <> (med {TRANSFER_MARGIN_MIN} min margin: {Math.round(info.probs.default * 100)} %)</>}.
+              {info.probs.default >= 0 && <> (med {info.marginMin} min margin: {Math.round(info.probs.default * 100)} %)</>}.
               Det traff bedre enn hvert av tallene alene i en test på historikken.
             </div>
 
@@ -2563,9 +2592,10 @@ function TransferAnalysisDialog({
                       {rows.map((o) => {
                         // Margin = gap utover ren gangtid — samme størrelse som
                         // "Overgangsmargin"-filteret lenger oppe, så tallene er
-                        // direkte sammenlignbare. made = minst transferMarginMin (1 min).
+                        // direkte sammenlignbare. made = minst byttets margin
+                        // (info.marginMin: 1 min, 0 for T-bane → T-bane uten gange).
                         const margin = o.gap - info.walkTime;
-                        const made = margin >= transferMarginMin;
+                        const made = margin >= info.marginMin;
                         return (
                           <tr key={o.date} className="border-t border-border/50">
                             <td className="py-1 px-2 whitespace-nowrap font-sans">
@@ -2578,7 +2608,7 @@ function TransferAnalysisDialog({
                               {o.depActualMin != null ? minutesToHM(o.depActualMin) : "—"}
                             </td>
                             <td className="py-1 px-2 text-right tabular-nums">
-                              {margin >= 0 ? "+" : ""}{margin.toFixed(1)}m
+                              {margin >= 0 ? "+" : ""}{margin.toFixed(1).replace(".", ",")}m
                             </td>
                             <td className={cn(
                               "py-1 px-2 text-right",
@@ -2598,8 +2628,8 @@ function TransferAnalysisDialog({
                   <strong> Ankomst</strong> = når linje {info.fromLine ?? "inn"} kom fram,{" "}
                   <strong>avgang</strong> = når linje {info.toLine ?? "ut"} gikk.{" "}
                   <strong>Margin</strong> = hvor mye tid du hadde utover selve gangtiden
-                  ({info.walkTime.toFixed(1)} min) — «Rakk byttet?» krever minst{" "}
-                  {transferMarginMin} min.
+                  ({minText(info.walkTime)} min) — «Rakk byttet?» krever minst{" "}
+                  {info.marginMin} min{info.marginMin === 0 && " (T-bane til T-bane uten gange)"}.
                   {isActualDepartureSource(info.source) ? (
                     <> Tidene er faktisk målte for dine to avganger.</>
                   ) : (
@@ -3514,6 +3544,9 @@ function TripCard({
         if (pattern.legs[k].mode === "foot") walkSec += pattern.legs[k].duration ?? 0;
       }
       const walkTime = walkSec / 60;
+      // 0 for T-bane → T-bane uten gange, ellers TRANSFER_MARGIN_MIN (requiredMarginMin).
+      const marginNeed = requiredMarginMin(legA, legB, walkTime);
+      const userMarginNeed = marginNeed === 0 ? 0 : transferMarginMin;
       const sprintRatio = sprintSpeedKmh > 0 ? walkSpeedKmh / sprintSpeedKmh : 1;
       const sprintWalkTime = walkTime * sprintRatio;
 
@@ -3524,6 +3557,7 @@ function TripCard({
       if (totalGap < walkTime) {
         transfers.push({
           buffer: totalGap,
+          marginMin: marginNeed,
           walkTime,
           sprintWalkTime,
           probs: { default: -1, user: -1, sprint: -1 },
@@ -3596,8 +3630,8 @@ function TripCard({
         const f = (buf: number) =>
           !hasDelayData || g.length === 0 ? -1 : probFromGaps(g, buf);
         return {
-          default: f(walkTime + TRANSFER_MARGIN_MIN),
-          user: f(walkTime + transferMarginMin),
+          default: f(walkTime + marginNeed),
+          user: f(walkTime + userMarginNeed),
           // Spurt: gangtiden skalert til spurt-tempo + 10 sek sikkerhetsmargin
           sprint: f(sprintWalkTime + SPRINT_MARGIN_MIN),
         };
@@ -3650,15 +3684,16 @@ function TripCard({
         }
         return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
       };
-      const estDefault = estimate(walkTime + TRANSFER_MARGIN_MIN);
+      const estDefault = estimate(walkTime + marginNeed);
       const combinedProbs: TransferProbs = {
         default: estDefault.p,
-        user: estimate(walkTime + transferMarginMin).p,
+        user: estimate(walkTime + userMarginNeed).p,
         sprint: estimate(sprintWalkTime + SPRINT_MARGIN_MIN).p,
       };
 
       transfers.push({
         buffer: totalGap,
+        marginMin: marginNeed,
         walkTime,
         sprintWalkTime,
         probs: combinedProbs,
@@ -3679,7 +3714,7 @@ function TripCard({
           probs: probsFrom(gapResult?.pool.gaps ?? []),
         },
         model: {
-          basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + TRANSFER_MARGIN_MIN), reference,
+          basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + marginNeed), reference,
           live: { from: liveA, to: liveB, toHasHistory: depGrid != null, gapShift, measuredDays: nJoint },
         },
       });

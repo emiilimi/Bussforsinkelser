@@ -5,6 +5,25 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (3): T-bane → T-bane uten gange krever 0 min margin
+
+Emilie: «Dersom det ikke er gange, kan margin for å rekke byttet på T-bane være
+0 min.» `requiredMarginMin(legA, legB, walk)` i `trip-planner.tsx` gir 0 når
+begge leggene er `metro` (Enturs mode) og det ikke er noe gangledd mellom dem,
+ellers `TRANSFER_MARGIN_MIN` (1). Brukes i overgangsanalysen (alle tre veiene:
+målt, marginal, sanntid), i `planMakeProb` (plan B/C og reserven i
+ankomstmodellen) og i «Vis data»-tabellen («Rakk byttet?»).
+`TransferInfo.marginMin` bærer verdien til teksten: «Rekker byttet (T-bane til
+T-bane uten gange, ingen margin trengs)». Metodesiden har fått et eget punkt
+under «Rekker du byttet?» (antagelse, ikke målt).
+
+Ikke endret: `transferSlack` i plan B-søket mot Entur (gjelder alle bytter i
+søket, kan ikke settes per transportmiddel; `planb_oracle.mjs` speiler den), og
+fasiten i `replay_trips.py`/løfteloggen, som allerede teller et bytte som rukket
+med 0 min for alle transportmidler. Sjekket lokalt: Vestli → Kolsås, 5 → 3
+uten gange med 4 min: «ingen margin trengs», 99 %; bytter med gange krever
+fortsatt 1 min.
+
 ## Endringslogg — 2026-12-07 (2): sanntidsmodellen for bytter var feil — 76 % skulle vært ~98 %
 
 Emilie: tallet er «ganske feil», «det er jo regnet ut fra historikk». Sjekket
