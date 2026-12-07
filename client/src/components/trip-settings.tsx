@@ -64,7 +64,6 @@ function Speed({ label, value, min, max, step, unit, onChange, help }: {
 }
 
 export function TripSettings(props: {
-  answerText: boolean; setAnswerText: (on: boolean) => void;
   risky: boolean; setRisky: (on: boolean) => void;
   walkSpeedKmh: number; setWalkSpeedKmh: (v: number) => void;
   sprintSpeedKmh: number; setSprintSpeedKmh: (v: number) => void;
@@ -84,12 +83,6 @@ export function TripSettings(props: {
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Choice
-          label="Svaret"
-          value={p.answerText ? "text" : "cards"}
-          options={[["text", "Tekst og kort", "«Dra kl. …» med forklaring"], ["cards", "Bare kortene", "det anbefalte øverst"]] as const}
-          onChange={(v) => p.setAnswerText(v === "text")}
-        />
         <Choice
           label="Knappe bytter"
           value={p.risky ? "on" : "off"}

@@ -554,31 +554,6 @@ function simpleModeWord(l: TripLeg): string {
   return SIMPLE_MODE_WORDS[l.mode] ?? l.mode;
 }
 /**
- * «Gå 4 min til Olav Tryggvasons gate og ta buss 22 kl. 07:56, bytt til …»
- *
- * Gangen først og avgangstiden er med: uten dem leste «Dra kl. 07:52. Ta buss
- * 22 fra Olav Tryggvasons gate» som at bussen går 07:52 fra der du står
- * (brukertest 2026-11-25, Trondheim S → Gløshaugen).
- */
-function describeTripSimple(p: TripPattern): string {
-  const transit = p.legs.filter((l) => l.mode !== "foot");
-  if (transit.length === 0) return "Gå hele veien";
-  const firstIdx = p.legs.indexOf(transit[0]);
-  const walkMin = p.legs.slice(0, firstIdx)
-    .reduce((sum, l) => sum + (l.mode === "foot" ? (l.duration ?? 0) : 0), 0) / 60;
-  return transit
-    .map((l, i) => {
-      const what = simpleLegName(l);
-      if (i > 0) return `bytt til ${what} på ${l.fromPlace.name}`;
-      const at = `kl. ${formatTime(l.expectedStartTime)}`;
-      return walkMin >= 1
-        ? `Gå ${Math.round(walkMin)} min til ${l.fromPlace.name} og ta ${what} ${at}`
-        : `Ta ${what} fra ${l.fromPlace.name} ${at}`;
-    })
-    .join(", ");
-}
-
-/**
  * Varianter av samme reise (2026-11-30). Entur gir ofte flere forslag med
  * SAMME første avgang og samme linjer, som bare skiller seg i hvor eller
  * hvilken avgang du bytter til: T-bane 5 → 3 kan byttes på Majorstuen eller
@@ -981,15 +956,6 @@ const EXTRA_TRANSFER_SLACKS = [300];
  * enn dette. Uten bytter, eller med romslige bytter, er ett søk nok.
  */
 const SAFER_SEARCH_IF_MARGIN_BELOW = 4;
-/** Svaret i tekst over kortene (standard), eller bare kortene — huskes per
- *  nettleser (Emilie 30.11: noen vil bare se reisekortet). */
-const ANSWER_TEXT_KEY = "sentur_svar_tekst";
-function readAnswerTextPref(): boolean {
-  try { return localStorage.getItem(ANSWER_TEXT_KEY) !== "0"; } catch { return true; }
-}
-function writeAnswerTextPref(on: boolean) {
-  try { localStorage.setItem(ANSWER_TEXT_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
-}
 const RISKY_KEY = "sentur_knappe_bytter";
 function readRiskyPref(): boolean {
   // På som standard (Emilie 30.11); bare et uttrykkelig «av» slår det av.
@@ -4586,8 +4552,6 @@ export default function TripPlanner() {
   const [certainty, setCertainty] = useState<Certainty>("normal");
   const [risky, setRiskyState] = useState(readRiskyPref);
   const setRisky = (on: boolean) => { setRiskyState(on); writeRiskyPref(on); };
-  const [answerText, setAnswerTextState] = useState(readAnswerTextPref);
-  const setAnswerText = (on: boolean) => { setAnswerTextState(on); writeAnswerTextPref(on); };
   const [showAllSimple, setShowAllSimple] = useState(false);
   const [showMethod, setShowMethod] = useState(false);
   // «Når må jeg gå?»: ved ankomst-søk (arriveBy) er fristen søketidspunktet.
@@ -5587,7 +5551,6 @@ export default function TripPlanner() {
 
         {showSettings && (
           <TripSettings
-            answerText={answerText} setAnswerText={setAnswerText}
             risky={risky}
             setRisky={(on) => {
               setRisky(on);
@@ -6013,205 +5976,10 @@ export default function TripPlanner() {
                   </div>
                 );
               }
-              if (ans.kind === "pick" && !answerText) {
-                // Bare kortene: det anbefalte ligger øverst og er merket.
-                return (
-                  <div className="flex justify-end -mb-2">
-                    <button type="button" onClick={() => setAnswerText(true)}
-                      className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
-                      Vis svaret i tekst
-                    </button>
-                  </div>
-                );
-              }
-              if (ans.kind === "pick") {
-                const p = tripPatterns[ans.idx];
-                const r = p80Reports.get(patternKey(p));
-                // Uten frist velges den som er TRYGGEST fremme først — også når den
-                // betyr å dra et kvarter tidligere for tre minutter (Lillehammer →
-                // Gjøvik: 07:45 → 08:44 mot 08:00 → 08:47; brukertest 2026-11-25).
-                // Si fra om en senere avreise som er nesten like tidlig fremme.
-                const arrOf = (q: TripPattern) => {
-                  const rr = p80Reports.get(patternKey(q));
-                  // Uten data (rutetid) teller som ukjent i «heller senere»/«raskere»-setningene.
-                  return rr && !rr.pending && !rr.noData ? (certainty === "high" ? rr.p95ArrivalMs ?? null : rr.arrivalMs) : null;
-                };
-                const pDep = new Date(p.expectedStartTime).getTime();
-                const later = arrivalDeadline == null && ans.arrMs != null
-                  ? tripPatterns
-                      .filter((q) => q !== p && new Date(q.expectedStartTime).getTime() >= pDep + 8 * 60_000)
-                      .map((q) => ({ q, a: arrOf(q) }))
-                      .filter((x): x is { q: TripPattern; a: number } => x.a != null && x.a <= ans.arrMs! + 5 * 60_000)
-                      .sort((x, y) => new Date(y.q.expectedStartTime).getTime() - new Date(x.q.expectedStartTime).getTime())[0] ?? null
-                  : null;
-                const laterWhat = later ? (() => {
-                  const l = later.q.legs.find((x) => x.mode !== "foot");
-                  return l ? simpleLegName(l) : "gange";
-                })() : "";
-                // Forslag uten data kan ikke kåres (de har ingen trygg ankomst), men
-                // et som er MYE raskere etter rutetiden må nevnes — ellers anbefales
-                // 10:59 → 19:35 uten et ord om at 10:27 er fremme 17:50
-                // (Oslo lufthavn → Trondheim lufthavn, brukertest runde 3).
-                const pickArr = ans.arrMs ?? new Date(p.expectedEndTime).getTime();
-                // «Fremme kl.»-søk: når den valgte avgangen holder fristen, er en
-                // TIDLIGERE avgang uten data bare støy — Trondheim S → Værnes fremme
-                // 18:30 fikk «Raskere etter rutetiden: kl. 17:02 … fremme 17:50» om
-                // en buss som går 19 min før den anbefalte (brukertest runde 9).
-                // Samme ord som svaret bruker: «fire av fem» (vanlig dag) / «nesten alltid» (viktig avtale).
-                const deadlineSafe = arrivalDeadline != null && (ans.pOnTime ?? 0) >= ON_TIME_TARGET[certainty];
-                const faster = deadlineSafe ? null : tripPatterns
-                  .filter((q) => q !== p && arrOf(q) == null)
-                  .filter((q) => new Date(q.expectedEndTime).getTime() <= pickArr - 15 * 60_000)
-                  .sort((x, y) => new Date(x.expectedEndTime).getTime() - new Date(y.expectedEndTime).getTime())[0] ?? null;
-                const fasterMissing = faster ? p80Reports.get(patternKey(faster))?.missing ?? [] : [];
-                const fasterWhat = faster ? (() => {
-                  const l = faster.legs.find((x) => x.mode !== "foot");
-                  return l ? simpleLegName(l) : "gange";
-                })() : "";
-                // «Fremme kl.»-søk: en SENERE avgang uten data som etter rutetiden
-                // rekker fristen. «Senere avganger er for risikable» stemte ikke da
-                // — vi vet ingenting om dem (Oslo S → Lillehammer fremme 16:00:
-                // F6 14:02 → 15:59 ble ikke nevnt, brukertest runde 6). Fra
-                // 2026-11-30 nevnes den ikke i egen setning («Senere etter
-                // rutetiden: …» sa lite, og kortet står rett under, merket «vi vet
-                // ikke hvor ofte») — bunnlinja sier bare at slike finnes.
-                const pDepMs = new Date(p.expectedStartTime).getTime();
-                const laterPats = arrivalDeadline != null
-                  ? tripPatterns.filter((q) => new Date(q.expectedStartTime).getTime() > pDepMs)
-                  : [];
-                const laterUnknown = laterPats
-                  .filter((q) => arrOf(q) == null && new Date(q.expectedEndTime).getTime() <= arrivalDeadline!)
-                  .sort((x, y) => new Date(y.expectedStartTime).getTime() - new Date(x.expectedStartTime).getTime())[0] ?? null;
-                const allLaterUnknown = laterPats.length > 0 && laterPats.every((q) => arrOf(q) == null);
-                const hasAir = p.legs.some((l) => l.mode === "air");
-                const pm = r?.pMakeAll;
-                const tw = pm != null && pm < 0.999 ? transferWords(pm) : null;
-                const pb = planB.get(patternKey(p)) ?? null;
-                const freq = ans.pOnTime != null ? frequencyWords(ans.pOnTime) : how;
-                const pbInTime = pb != null && (arrivalDeadline == null || pb.arrMs <= arrivalDeadline);
-                const refs = r?.references ?? [];
-                const missing = r?.missing ?? [];
-                const safeAlt = ans.saferHint ? { ...ans.saferHint, q: tripPatterns[ans.saferHint.idx] } : null;
-                const safeAltWhat = safeAlt ? (() => {
-                  const l = safeAlt.q.legs.find((x) => x.mode !== "foot");
-                  return l ? simpleLegName(l) : "gange";
-                })() : "";
-                return (
-                  <div className="border-l-[6px] border-foreground bg-card pl-4 pr-3 py-3 space-y-2">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-sm font-semibold uppercase tracking-[0.08em] text-muted-foreground">Dra kl.</span>
-                      <span className="font-mono text-5xl font-extrabold leading-none tracking-[-0.03em]">{t(ans.depMs)}</span>
-                    </div>
-                    <p className="text-[15px] leading-snug">
-                      {describeTripSimple(p)}.{" "}
-
-                      {r?.noData && !(r.byType?.length)
-                        ? arrivalDeadline != null
-                          ? <>Etter rutetiden er du fremme før {t(arrivalDeadline)}, men vi vet ikke hvor ofte den holder.</>
-                          : <>Etter rutetiden er du fremme <strong className="font-mono">{t(new Date(p.expectedEndTime).getTime())}</strong>, men vi vet ikke hvor ofte den holder.</>
-                        : arrivalDeadline != null
-                        ? <>Da er du fremme før {t(arrivalDeadline)} {freq}.</>
-                        : ans.arrMs != null
-                          ? <>Da er du fremme innen <strong className="font-mono">{t(ans.arrMs)}</strong> {how}.</>
-                          : null}
-                      {tw && !ans.viaPlanB && <> {tw.text}{tw.tone === "good" ? "." : " – det er regnet med."}</>}
-                    </p>
-                    {ans.viaPlanB && pb && (pm == null || pm < LIKELY_MISS_BELOW) ? (
-                      // Byttet ryker oftere enn ikke: si det som det er.
-                      <p className="text-[15px] leading-snug">
-                        {pb.walk
-                          ? <>Regn med at du mister byttet og går fra {pb.from ?? "byttestedet"} ({Math.round((pb.arrMs - pb.depMs) / 60000)} min)</>
-                          : pb.stay
-                            ? <>Regn med at du mister byttet og blir sittende på {pb.label}{pb.stayThen ?? ""}</>
-                            : <>Regn med at du tar {pb.label}{pb.from ? ` fra ${pb.from}` : ""} kl. {t(pb.depMs)}</>} – da er du fremme ca. {t(pb.arrMs)}
-                        {arrivalDeadline != null
-                          ? (pbInTime
-                            // «i god tid» bare med reell margin: 08:12 mot frist 08:15 er ikke det (brukertest 1.12).
-                            ? (arrivalDeadline - pb.arrMs >= 10 * 60000 ? ", i god tid." : `, ${Math.max(0, Math.round((arrivalDeadline - pb.arrMs) / 60000))} min før fristen.`)
-                            : ", som er for sent – det er regnet med over.")
-                          : "."}
-                        {!pb.walk && pb.pMake != null && pb.pMake < 0.8 && pb.nextArrMs != null && (
-                          <> Det byttet rekker du {pb.pMake < 0.1 ? "sjelden" : `ca. ${Math.round(pb.pMake * 10)} av 10 dager`}; ellers er du fremme ca. {t(pb.nextArrMs)} – det er regnet med.</>
-                        )}
-                        {risky && pm != null && pm >= 0.05 && <> Med flaks rekker du byttet før (ca. {Math.max(1, Math.round(pm * 10))} av 10 dager) og er fremme {t(new Date(p.expectedEndTime).getTime())}.</>}
-                      </p>
-                    ) : ans.viaPlanB && pb && (
-                      <p className="text-[15px] leading-snug">
-                        {pm == null ? "Vi har ikke data om byttet" : tw ? tw.text : "Byttet er usikkert"}
-                        {pbInTime
-                          ? <>. Og mister du det, er det ikke så farlig: {pb.walk || pb.stay ? <>da {planBGoes(pb)}</> : <>{pb.label} går kl. {t(pb.depMs)}</>}</>
-                          : <>. Mister du det, {planBGoes(pb)}</>}, og da er du fremme ca. {t(pb.arrMs)}
-                        {arrivalDeadline != null ? (pbInTime ? " – fortsatt i tide." : " – for sent, men det er regnet med over.") : "."}
-                      </p>
-                    )}
-                    {safeAlt && arrivalDeadline != null && (
-                      <p className="text-[15px] leading-snug">
-                        Vil du være sikrere: dra kl. {t(safeAlt.depMs)} ({safeAltWhat}) – da er du fremme
-                        før {t(arrivalDeadline)} {frequencyWords(safeAlt.pOnTime)}.
-                      </p>
-                    )}
-                    {boardingSentence(r, certainty) && (
-                      <p className="text-[15px] leading-snug">
-                        {boardingSentence(r, certainty)}
-                      </p>
-                    )}
-                    {hasAir && (
-                      <p className="text-[15px] leading-snug">
-                        Tidene gjelder selve flyavgangen – legg til tid for innsjekking og sikkerhetskontroll.
-                      </p>
-                    )}
-                    {faster && (
-                      <p className="text-sm text-amber-900 dark:text-amber-200">
-                        Fremme tidligere etter rutetiden: kl. {formatTime(faster.expectedStartTime)} ({fasterWhat}) er
-                        fremme {formatTime(faster.expectedEndTime)}, men vi har for lite data
-                        {fasterMissing.length > 0 ? <> om {fasterMissing.join(", ")}</> : null} til å si hvor ofte den holder.
-                      </p>
-                    )}
-                    {refs.length > 0 && (
-                      <p className="text-xs text-muted-foreground">
-                        {refs.map((x) => referenceSentence(x)).join(" ")}
-                      </p>
-                    )}
-                    {(r?.byType?.length ?? 0) > 0 && (
-                      <p className="text-xs text-muted-foreground">
-                        Ingen egne målinger for {r!.byType!.join(", ")} – anslått ut fra hvor forsinket lignende linjer pleier å være.
-                      </p>
-                    )}
-                    {missing.length > 0 && (
-                      <p className="text-xs text-amber-800 dark:text-amber-300">
-                        Mangler data om {missing.join(", ")} – {pm == null && pb ? "regnet som om du mister byttet" : "regnet etter rutetiden"}.
-                      </p>
-                    )}
-                    <p className="text-xs text-muted-foreground border-t pt-2">
-                      {r?.noData && !(r.byType?.length)
-                        ? "Ingen forslag med målinger for hele reisen rekker fram, så dette er rutetidene."
-                        : arrivalDeadline != null
-                        ? !tripPatterns.some((q) => new Date(q.expectedStartTime).getTime() > new Date(p.expectedStartTime).getTime())
-                          ? `Senere avganger er ikke fremme før ${t(arrivalDeadline)} etter rutetiden.`
-                          : allLaterUnknown
-                            ? "Det er den seneste avgangen vi har nok data til å regne på."
-                          : `Den seneste avgangen som er fremme før ${t(arrivalDeadline)} ${certainty === "high" ? "nesten alltid" : "minst fire av fem dager"}${laterUnknown ? " (noen senere mangler data)" : ""}.`
-                        : later
-                          ? <>Ingen kommer tryggere frem. Vil du heller dra senere, kan du dra kl. {formatTime(later.q.expectedStartTime)} ({laterWhat}) og likevel være fremme innen {t(later.a)} {how}.</>
-                          : faster
-                            ? "Det er det raskeste forslaget vi har nok data til å regne på."
-                            : "Ingen av de andre forslagene kommer tryggere frem."}
-                      {" "}{r?.noData
-                        ? (r.byType?.length ? "Anslått ut fra lignende linjer." : null)
-                        : refs.length > 0 && refs.length >= p.legs.filter((l) => l.mode !== "foot").length
-                        ? "Basert på operatørens egne punktlighetstall."
-                        : (r?.byType?.length ?? 0) > 0
-                        ? "Basert på målinger der vi har dem, ellers anslag."
-                        : "Basert på hvordan de samme avgangene har gått de siste ukene."}
-                      {" "}
-                      <button type="button" onClick={() => setAnswerText(false)} title="Kan endres under Innstillinger"
-                        className="underline underline-offset-2 hover:text-foreground whitespace-nowrap">
-                        Vis bare kortene
-                      </button>
-                    </p>
-                  </div>
-                );
-              }
+              // Bare kortene: det anbefalte ligger øverst og er merket. Svaret i
+              // tekst («Dra kl. … Ta … Stramt bytte …») er fjernet 2026-12-07
+              // (Emilie: «kan vi droppe det?»); plan B vises i kortet.
+              if (ans.kind === "pick") return null;
               const best = ans.kind === "none-in-time" && ans.bestIdx != null ? tripPatterns[ans.bestIdx] : null;
               return (
                 <div className="border-l-[6px] border-amber-500 bg-card pl-4 pr-3 py-3 text-[15px] space-y-2">

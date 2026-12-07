@@ -3,7 +3,27 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-06
+**Sist oppdatert**: 2026-12-07
+
+## Endringslogg — 2026-12-07: «alle stopp» fra overgangsfilene; svaret i tekst fjernet
+
+- **«Vis hele avgangen (alle stopp)»** (`ServiceJourneyDetail`) leses av
+  overgangsfilene (`localJourneyStopStats` i `lib/transfer-data.ts`). Før:
+  to DuckDB-spørringer over alle 14 by-line-ukefilene uten datovindu; for
+  T-bane 5 var lista tom etter flere minutter, også på preview. Nå, per stopp:
+  samme avgang (stabil id + rutetid ved plattformen) → samme rutetid ved
+  plattformen ±3 min → hele linja ved plattformen; minst 3 dager før de to
+  første brukes. Rutetiden skiller ringlinjenes to passeringer. Vinduet er
+  reiseplanleggerens (`statsWindow`-prop). DuckDB bare når filene ikke dekker.
+  Målt: 43 av 43 stopp med tall på < 2,5 s, ingen DuckDB.
+- **Svaret i tekst er fjernet** (Emilie 7.12: «kan vi droppe det?»). Den
+  enkle visningen viser bare kortene, med det anbefalte øverst («Anbefalt»).
+  Valget «Svaret» i Innstillinger, `sentur_svar_tekst` og
+  `describeTripSimple` er borte. Tekst vises fortsatt når ingen avgang er
+  sikker nok eller data mangler (der finnes det ikke noe anbefalt kort).
+  `__reiseDebug` og valgregelen er uendret. NB: setningen «fremme innen X
+  fire av fem dager» (som regner med plan B) og plan B-setningen finnes nå
+  bare i kortene/plan B-visningen.
 
 ## Endringslogg — 2026-12-06 (2): /reise laster ikke DuckDB når overgangsfilene svarer (`perf/reise-nedlasting`)
 

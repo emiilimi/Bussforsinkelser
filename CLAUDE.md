@@ -41,7 +41,7 @@ client/src/
     data-quality-banner.tsx  Outlier/missing-time varsler
     scrollable-chart.tsx   useYAxisDrag: dra-bar Y-akse for grafer
     delay-percentiles.tsx  DuckDB-WASM P50/P80/P95 persentilkort
-    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes (svar i tekst, knappe bytter, gangfart, universell utforming)
+    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes (knappe bytter, gangfart, universell utforming)
     crowd-badge.tsx        «Hvor full er bussen?»-merker (reiseplanlegger-legg, avgangstavle)
     pax-stop-map.tsx       Stoppkart på /passasjerer (lazy Leaflet)
     share-button.tsx       Del/kopier-knapp som aldri feiler stille (lib/share.ts) — bruk denne, ikke navigator.share/clipboard direkte
