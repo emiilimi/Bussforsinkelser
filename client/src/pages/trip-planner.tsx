@@ -62,7 +62,7 @@ import {
   transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile, mixtureGrid,
   ON_TIME_TARGET, SAFER_HINT_LEVEL, SAFER_HINT_MAX_EARLIER_MIN, frequencyWords, MARGINAL_PRIOR_DAYS,
 } from "@/lib/trip-model";
-import { isLive, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
+import { isLive, liveDelayMin, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -2286,9 +2286,11 @@ type TransferInfo = {
     pMarg: number | null;
     /** Kildebelagt linje på en av sidene av byttet. */
     reference: ReferenceReliability | null;
-    /** Hvilke sider av byttet som har sanntid (basis "live"), og om den
-     *  utgående har egen historikk (uten: regnet som i rute). */
-    live?: { from: boolean; to: boolean; toHasHistory: boolean };
+    /** Hvilke sider av byttet som har sanntid (basis "live"), om den
+     *  utgående har egen historikk (uten: regnet som i rute), hvor mye de målte
+     *  gapene er flyttet for dagens prognose (min), og hvor mange målte
+     *  overganger (egne + sammenlignbare) som er veid inn. */
+    live?: { from: boolean; to: boolean; toHasHistory: boolean; gapShift: number; measuredDays: number };
   };
 };
 
@@ -2304,7 +2306,7 @@ function minText(x: number): string {
  *  (basis "live", lib/live-model): hvilke linjer det gjelder, hvor mye
  *  skjermtidene bommer, og hvorfor sjansen er under 100 % selv med margin. */
 function LiveTransferText({ info }: { info: TransferInfo }) {
-  const live = info.model.live ?? { from: true, to: true, toHasHistory: true };
+  const live = info.model.live ?? { from: true, to: true, toHasHistory: true, gapShift: 0, measuredDays: 0 };
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const inName = info.fromLine ? `linje ${info.fromLine}` : "avgangen du kommer med";
   const outName = info.toLine ? `linje ${info.toLine}` : "avgangen du bytter til";
@@ -2338,14 +2340,20 @@ function LiveTransferText({ info }: { info: TransferInfo }) {
       : `Etter planen har du under ${TRANSFER_MARGIN_MIN} min til overs, så byttet holder bare når ${inName} kommer tidligere ${inWhen}` +
         (outVaries ? ` eller ${outName} går senere ${outWhen}.` : ".");
 
+  const measured = live.measuredDays > 0
+    ? `Vi har også målt dette byttet ${live.measuredDays} ganger (dine avganger og sammenlignbare). ` +
+      "De viser hvor mye gapet pleier å variere, og om de to avgangene ofte er sene samtidig. " +
+      "Det teller med, flyttet til dagens tider."
+    : "Vi har ikke målt dette byttet før, så vi regner de to avgangene hver for seg.";
+
   return (
     <p className="text-[11px] leading-snug">
-      {liveWho} sanntid nå, så vi regner fra tidene Entur viser, ikke fra rutetiden. Slike tider
-      bommer litt: omtrent halvparten treffer innen ett minutt
-      {live.to ? <>, og cirka hver femte avgang går mer enn ett minutt <em>tidligere</em> enn skjermen sier.</> : "."}
+      {liveWho} sanntid nå, så vi regner fra tidene Entur viser, ikke fra rutetiden, og tar med
+      hvor mye slike tider pleier å bomme: lite for T-banen, mer for buss, og mest for en buss som
+      allerede er sen.
       {otherSide && <> {otherSide}</>}
+      {" "}{measured}
       {why && <> {why}</>}
-      {" "}Hvordan akkurat dette byttet har gått andre dager, teller ikke med: sanntiden sier mer om i dag.
     </p>
   );
 }
@@ -3605,6 +3613,20 @@ function TripCard({
       // Målte dager veid mot marginal-estimatet (MARGINAL_PRIOR_DAYS, backtestet).
       // Ved en kildebelagt linje teller ikke de «målte» dagene: de er rutetider.
       const nJoint = ownTrack.length + poolTrack.length;
+      // Et målt gap = planlagt gap + B sin forsinkelse − A sin forsinkelse den
+      // dagen. Med sanntid erstattes den typiske forsinkelsen (medianen for
+      // linjen ved stoppet) med det prognosen venter i dag (prognosen +
+      // medianen av prognosefeilen, som er positiv: prognosene undervurderer
+      // forsinkelsen litt), for siden(e) med sanntid. Spredningen rundt — og at
+      // avgangene følger hverandre — beholdes.
+      const histMedA = statA?.p50_arr ?? statA?.p50_dep ?? 0;
+      const histMedB = statB?.p50_dep ?? statB?.p50_arr ?? 0;
+      const todayDelay = (leg: TripLeg, side: "start" | "end") =>
+        liveDelayMin(leg, side) + (anchoredMinutes(leg, side, null, 0.5) ?? 0);
+      const gapShift =
+        (liveB ? todayDelay(legB, "start") - histMedB : 0) -
+        (liveA ? todayDelay(legA, "end") - histMedA : 0);
+      const liveShift = (gaps: number[]) => gaps.map((g) => g + gapShift);
       const estimate = (buf: number) => {
         if (reference) {
           const p = margProb(buf);
@@ -3612,13 +3634,19 @@ function TripCard({
             ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
             : { p, nEff: REFERENCE_DAYS, basis: "reference" as TransferBasis };
         }
-        // Sanntid: de målte dagene sier hvordan byttet går en VANLIG dag, men
-        // vi vet hvordan det går i dag. Bare prognosen + prognosefeilen teller.
+        // Sanntid: prognosen + prognosefeilen (margProb), veid mot de målte
+        // dagene flyttet til dagens prognose (liveShiftedGaps), på samme måte
+        // som uten sanntid (MARGINAL_PRIOR_DAYS). Før 2026-12-07 ble de målte
+        // dagene kastet. Men de er det eneste som vet at to avganger følger
+        // hverandre (T-bane på samme spor, samme kø): 5 → 3 på samme
+        // plattform med 3 min fikk 76 %, mens de målte dagene sa 100 %.
         if (liveA || liveB) {
-          const p = margProb(buf);
-          return p == null
+          const pLive = margProb(buf);
+          const pJoint = nJoint > 0 ? shrunkProb(liveShift(ownTrack), liveShift(poolTrack), buf) : -1;
+          const b = blendTransfer(pJoint, nJoint, pLive);
+          return b.p < 0
             ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
-            : { p, nEff: LIVE_NEFF, basis: "live" as TransferBasis };
+            : { p: b.p, nEff: Math.max(LIVE_NEFF, nJoint + MARGINAL_PRIOR_DAYS), basis: "live" as TransferBasis };
         }
         return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
       };
@@ -3652,7 +3680,7 @@ function TripCard({
         },
         model: {
           basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + TRANSFER_MARGIN_MIN), reference,
-          live: { from: liveA, to: liveB, toHasHistory: depGrid != null },
+          live: { from: liveA, to: liveB, toHasHistory: depGrid != null, gapShift, measuredDays: nJoint },
         },
       });
     }

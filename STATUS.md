@@ -5,13 +5,55 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (2): sanntidsmodellen for bytter var feil — 76 % skulle vært ~98 %
+
+Emilie: tallet er «ganske feil», «det er jo regnet ut fra historikk». Sjekket
+i appen (midlertidig `window`-dump av `TransferInfo` for alle bytter i
+Vestli → Kolsås og Sognsvann → Kolsås): tallet KOM fra sanntidsmodellen
+(`p == pMarg` for alle bytter med sanntid), ikke historikken, så merkingen
+var riktig. Men tallet var feil, av to grunner:
+
+1. **`PROGNOSIS_ERROR` var én dag (24.11), alle transportmidler i én pott.**
+   Målt på nytt over seks dager (24.–30.11, 35 000 prognoser,
+   `entur_estimates.py evaluate --quantiles`, nå med `TRIPLAB_ENTUR_DIR`):
+   T-banen treffer innen 1 min 78 % av gangene og går > 1 min før skjermen
+   1 % av gangene. «Hver femte går > 1 min før skjermen» gjelder bare busser
+   som ALLEREDE er ≥ 2 min sene (22 %); en buss skjermen sier er i rute, går
+   så tidlig 2 % av gangene. Bussprognosene undervurderer forsinkelsen
+   (median +1 til +1,5 min 15–60 min fram). Tabellen er nå delt på
+   transportmiddel (buss/trikk/T-bane; tog og båt = buss, ikke målt) ×
+   prognosert forsinkelse × horisont (`prognosisGroup`, `legErrorGrid`).
+2. **De målte dagene for byttet ble kastet når det fantes sanntid.** De er
+   det eneste som vet at to avganger følger hverandre (T-bane 5 og 3 på samme
+   spor: gapet var 3,3–4,0 min hver dag). Nå veies de inn som uten sanntid
+   (`blendTransfer`, MARGINAL_PRIOR_DAYS), flyttet til dagens prognose:
+   gap + (prognose + medianfeil − linjens median ved stoppet) for siden(e)
+   med sanntid (`gapShift`). Uten medianfeilen ble flyttingen for stor for
+   tog (4 → L1: 57 % mot 84 % målt).
+
+Effekt (samme søk før → etter): 5 → 3 samme plattform 4 min: 83 % → 98 %
+(målte dager 100 %, uten sanntid 98 %); 3 min (Emilies): 76 % → ~93 %
+sanntid alene, ~98 % med målte dager. 4 → L1 6 min med gange: 72 % → 86 %
+(målt 84 %). 5 → 3 Majorstuen 3 min med 2,35 min gange: 45 % (sanntid) mot
+5–14 % målt — blir nå trukket ned mot de målte dagene.
+
+**Bivirkninger (samme tabell):** «stå på holdeplassen N min før» for en
+første buss med sanntid som er i rute, blir som regel 0 (før ofte 2–3 min,
+fra den gamle venstre halen), og «~HH:MM» for legg med sanntid blir ~1 min
+senere for buss (prognosenes median er positiv). Begge følger målingene.
+
+Teksten i overgangsanalysen og metodesiden («Når bussen allerede er
+underveis») sier nå at de målte dagene brukes, og har de nye tallene.
+`replay_trips.py` er ikke kjørt: den spiller av uten sanntid, og
+sanntidsgrenen er ikke med der.
+
 ## Endringslogg — 2026-12-07: overgangsanalysen med sanntid, tekst og tall
 
 Emilie limte inn sanntidsteksten fra overgangsanalysen («Planlagt margin 3.0
 min … Rekker byttet (1 min margin): 76% … prognoser for 5 eller 3 … gapet
 over …»).
 
-- **Tallet stemmer.** Regnet ut på nytt fra `PROGNOSIS_ERROR`
+- **Tallet stemmer med modellen — men modellen var feil, se (2) over.** Regnet ut på nytt fra `PROGNOSIS_ERROR`
   (`lib/live-model.ts`) med `transferProbFromMarginals`: 3 min planlagt
   margin, krav 1 min → 73–78 % når BEGGE sider har sanntid, avhengig av hvor
   lenge det er til ankomst/avgang (76,5 % når begge er < 4 min unna). Begge

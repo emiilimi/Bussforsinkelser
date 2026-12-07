@@ -22,24 +22,51 @@ import { GRID, type QGrid, referenceFor } from "@/lib/trip-model";
 import type { TripLeg } from "@/lib/trip-shared";
 import { TYPE_DELAY, type TypeGroup } from "@/lib/type-delay";
 
+export type PrognosisGroup = "bus" | "tram" | "metro";
+
 /**
- * Faktisk − prognose (min) for Enturs expectedDepartureTime, etter hvor lang
- * tid før avgang prognosen ble gitt. 20 kvantiler, nivå 0,025, 0,075 … 0,975.
+ * Faktisk − prognose (min) for Enturs expectedDepartureTime, etter
+ * transportmiddel, hvor forsinket prognosen allerede sier at avgangen er
+ * (minPred ≤ expected − aimed < maxPred) og hvor lang tid før avgang prognosen
+ * ble gitt (≤ maxMin). 20 kvantiler, nivå 0,025, 0,075 … 0,975.
  *
- * Målt 24.11.2026 (pipeline/triplab/entur_estimates.py snapshot + evaluate):
+ * Målt 24.–30.11.2026, 6 dager, 35 000 prognoser
+ * (pipeline/triplab/entur_estimates.py snapshot + `evaluate --quantiles`):
  * 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, hvert
- * 10. min i 2 timer, mot faktisk avgang fra SIRI ET. Bare legg med
- * realtime = true. ÉN dag — mål på nytt (snapshot → evaluate) før du stoler på
- * halene. Venstre hale (gikk FØR prognosen) er like tung som høyre: omtrent
- * hver femte buss går > 1 min tidligere enn skjermen sa.
+ * 10. min, mot faktisk avgang fra SIRI ET. Bare realtime = true.
+ *
+ * Før 2026-12-07 var tabellen én dag, alle transportmidler i én pott og bare
+ * delt på horisont: «hver femte går > 1 min før skjermen». Det gjelder bare
+ * busser som ALLEREDE er ≥ 2 min sene (de tar igjen, 22 %); en buss skjermen
+ * sier er i rute, går så tidlig 2 % av gangene, og T-banen 1 %. Et T-bane-bytte
+ * på samme plattform med 3 min margin fikk derfor 76 % (målte dager: 100 %).
+ * Tog, båt og ekspressbuss er ikke målt og bruker buss.
  */
-export const PROGNOSIS_ERROR: ReadonlyArray<{ maxMin: number; n: number; q: readonly number[] }> = [
-  { maxMin: 4, n: 499, q: [-6.5, -2.6, -1.8, -1.2, -0.6, -0.4, -0.2, -0.0, 0.0, 0.1, 0.3, 0.4, 0.5, 0.8, 1.1, 1.5, 2.0, 2.7, 4.2, 6.9] },
-  { maxMin: 14, n: 954, q: [-5.3, -2.8, -1.6, -0.8, -0.5, -0.3, -0.0, 0.1, 0.2, 0.4, 0.6, 0.7, 1.0, 1.3, 1.6, 2.0, 2.4, 3.3, 4.7, 7.4] },
-  { maxMin: 29, n: 1347, q: [-5.6, -2.6, -1.6, -1.0, -0.7, -0.5, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.1, 1.4, 1.7, 2.1, 2.8, 3.8, 5.2, 7.9] },
-  // Brukes også over 60 min (ikke målt der).
-  { maxMin: 60, n: 2061, q: [-4.5, -2.3, -1.5, -1.0, -0.8, -0.5, -0.2, -0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.2, 1.5, 1.8, 2.4, 3.3, 4.7, 7.1] },
+export const PROGNOSIS_ERROR: ReadonlyArray<{
+  group: PrognosisGroup; minPred: number; maxPred: number; maxMin: number; n: number; q: readonly number[];
+}> = [
+  { group: "bus", minPred: -Infinity, maxPred: 0.5, maxMin: 4, n: 588, q: [-0.5, -0.2, -0.1, -0.0, 0.0, 0.0, 0.1, 0.2, 0.2, 0.3, 0.5, 0.6, 0.9, 1.0, 1.3, 1.6, 1.8, 2.3, 3.1, 8.6] },
+  { group: "bus", minPred: -Infinity, maxPred: 0.5, maxMin: 14, n: 1482, q: [-0.8, -0.3, -0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 1.9, 2.1, 2.5, 3.1, 4.3, 8.0] },
+  { group: "bus", minPred: -Infinity, maxPred: 0.5, maxMin: 29, n: 2461, q: [-0.7, -0.1, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 1.7, 2.0, 2.3, 2.7, 3.3, 3.8, 4.4, 5.2, 6.3, 9.4] },
+  { group: "bus", minPred: -Infinity, maxPred: 0.5, maxMin: 60, n: 3854, q: [-0.8, -0.2, 0.0, 0.1, 0.3, 0.4, 0.7, 0.9, 1.1, 1.3, 1.6, 1.9, 2.3, 2.8, 3.3, 4.0, 4.8, 5.9, 7.6, 13.6] },
+  { group: "bus", minPred: 0.5, maxPred: 2, maxMin: 4, n: 905, q: [-0.7, -0.4, -0.3, -0.1, -0.0, -0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.1, 1.6, 2.7, 6.6] },
+  { group: "bus", minPred: 0.5, maxPred: 2, maxMin: 14, n: 1913, q: [-1.2, -0.7, -0.5, -0.3, -0.2, -0.0, 0.1, 0.2, 0.4, 0.5, 0.7, 0.8, 1.0, 1.2, 1.5, 1.8, 2.3, 2.9, 4.2, 7.9] },
+  { group: "bus", minPred: 0.5, maxPred: 2, maxMin: 29, n: 2704, q: [-1.4, -0.9, -0.5, -0.3, -0.2, -0.0, 0.2, 0.3, 0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 1.9, 2.4, 3.1, 3.8, 5.1, 8.8] },
+  { group: "bus", minPred: 0.5, maxPred: 2, maxMin: 60, n: 4634, q: [-1.4, -0.9, -0.6, -0.4, -0.2, -0.0, 0.1, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.3, 4.4, 6.4, 12.4] },
+  { group: "bus", minPred: 2, maxPred: Infinity, maxMin: 4, n: 1866, q: [-6.1, -1.7, -0.7, -0.4, -0.2, -0.1, -0.0, -0.0, 0.0, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.8, 1.0, 1.6, 3.0, 7.1] },
+  { group: "bus", minPred: 2, maxPred: Infinity, maxMin: 14, n: 3025, q: [-6.4, -2.3, -1.3, -0.8, -0.6, -0.3, -0.1, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0, 2.4, 3.2, 5.0, 10.1] },
+  { group: "bus", minPred: 2, maxPred: Infinity, maxMin: 29, n: 3598, q: [-8.3, -3.5, -2.3, -1.7, -1.1, -0.8, -0.4, -0.1, 0.2, 0.5, 0.8, 1.2, 1.6, 2.1, 2.6, 3.3, 4.2, 5.4, 7.8, 12.8] },
+  { group: "bus", minPred: 2, maxPred: Infinity, maxMin: 60, n: 5721, q: [-8.6, -4.3, -2.9, -2.1, -1.5, -1.1, -0.6, -0.3, 0.1, 0.5, 0.9, 1.3, 1.9, 2.5, 3.3, 4.2, 5.3, 6.8, 9.5, 16.2] },
+  { group: "tram", minPred: -Infinity, maxPred: 0.5, maxMin: 60, n: 683, q: [0.4, 0.7, 1.0, 1.2, 1.3, 1.5, 1.8, 2.0, 2.2, 2.3, 2.5, 2.7, 3.1, 3.5, 3.9, 4.5, 4.8, 5.5, 6.3, 7.9] },
+  { group: "tram", minPred: 0.5, maxPred: Infinity, maxMin: 60, n: 945, q: [-1.6, -0.6, -0.1, 0.0, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 1.0, 1.3, 1.4, 1.8, 2.1, 2.5, 3.0, 3.6, 4.6, 6.6] },
+  { group: "metro", minPred: -Infinity, maxPred: Infinity, maxMin: 60, n: 1090, q: [-0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.5, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.6, 2.2, 6.8] },
 ];
+
+/** Enturs transportMode → gruppe i PROGNOSIS_ERROR (må matche
+ *  prognosis_group() i pipeline/triplab/entur_estimates.py). */
+export function prognosisGroup(mode: string | null | undefined): PrognosisGroup {
+  return mode === "metro" || mode === "tram" ? mode : "bus";
+}
 
 /** Hvor mange dager et sanntidsbasert bytte-estimat teller som i «Viktig
  *  avtale»-grensen (lowerBound). Prognosefeilen er målt på hundrevis av
@@ -102,12 +129,15 @@ export function typeDelayGrid(leg: TripLeg): QGrid | null {
   return cell ? cell.grid : null;
 }
 
-const ERROR_GRIDS = PROGNOSIS_ERROR.map((b) => ({ maxMin: b.maxMin, grid: gridFromQuantiles(b.q) }));
+const ERROR_GRIDS = PROGNOSIS_ERROR.map((b) => ({ ...b, grid: gridFromQuantiles(b.q) }));
 
-/** Prognosefeilen som fordeling, for en prognose `horizonMin` før hendelsen. */
-export function prognosisErrorGrid(horizonMin: number): QGrid {
+/** Prognosefeilen som fordeling for en avgang i `group` som prognosen sier er
+ *  `predMin` min forsinket, gitt `horizonMin` før hendelsen. Over 60 min
+ *  brukes 60-min-bøtta (ikke målt lenger fram). */
+export function prognosisErrorGrid(horizonMin: number, group: PrognosisGroup = "bus", predMin = 0): QGrid {
   const h = Math.max(0, horizonMin);
-  return (ERROR_GRIDS.find((b) => h <= b.maxMin) ?? ERROR_GRIDS[ERROR_GRIDS.length - 1]).grid;
+  const cells = ERROR_GRIDS.filter((b) => b.group === group && predMin >= b.minPred && predMin < b.maxPred);
+  return (cells.find((b) => h <= b.maxMin) ?? cells[cells.length - 1] ?? ERROR_GRIDS[ERROR_GRIDS.length - 1]).grid;
 }
 
 export type LegSide = "start" | "end";
@@ -129,6 +159,13 @@ export function liveDelayMin(leg: TripLeg, side: LegSide): number {
   return Number.isFinite(d) ? d : 0;
 }
 
+/** Prognosefeilen for én side av et legg med sanntid: transportmiddel,
+ *  hvor sen prognosen sier den er, og hvor lenge det er til. */
+export function legErrorGrid(leg: TripLeg, side: LegSide, nowMs = Date.now()): QGrid {
+  const exp = side === "start" ? leg.expectedStartTime : leg.expectedEndTime;
+  return prognosisErrorGrid((new Date(exp).getTime() - nowMs) / 60000, prognosisGroup(leg.mode), liveDelayMin(leg, side));
+}
+
 /**
  * Forsinkelsesfordelingen for én side av et legg, i minutter relativt til
  * legets EXPECTED-tid.
@@ -137,10 +174,7 @@ export function liveDelayMin(leg: TripLeg, side: LegSide): number {
  * den måles fra expected (uten sanntid er expected = rutetid, flytt 0).
  */
 export function anchoredGrid(leg: TripLeg, side: LegSide, hist: QGrid | null, nowMs = Date.now()): QGrid | null {
-  if (isLive(leg)) {
-    const exp = side === "start" ? leg.expectedStartTime : leg.expectedEndTime;
-    return prognosisErrorGrid((new Date(exp).getTime() - nowMs) / 60000);
-  }
+  if (isLive(leg)) return legErrorGrid(leg, side, nowMs);
   if (!hist) return null;
   const d = liveDelayMin(leg, side);
   return d === 0 ? hist : hist.map((v) => v - d);
@@ -152,8 +186,8 @@ export function anchoredGrid(leg: TripLeg, side: LegSide, hist: QGrid | null, no
 // «Dra kl.» var legets avgangstid: står du på holdeplassen akkurat da, rekker
 // du bussen bare hvis den ikke går før. Målt uke 46–47 (buss): Skyss går
 // > 1 min før rutetid i 5,6 % av avgangene, Nordland 5,1 %, Kolumbus 4,5 %,
-// Ruter 0,1 %. Sanntidsprognosen bommer også nedover (~1 av 5 går > 1 min før
-// prognosen, se PROGNOSIS_ERROR).
+// Ruter 0,1 %. Sanntidsprognosen bommer også nedover, mest for busser som
+// allerede er sene (se PROGNOSIS_ERROR).
 //
 // Regelen: vær på holdeplassen så tidlig at bussen har gått før deg høyst
 // EARLY_LEVEL av dagene (1 av 20 vanlig dag, 1 av 50 viktig avtale). Et halvt
@@ -193,7 +227,7 @@ export function boardingBufferMin(
   const d = liveDelayMin(leg, "start");
   let b: number;
   if (isLive(leg)) {
-    const g = prognosisErrorGrid((new Date(leg.expectedStartTime).getTime() - nowMs) / 60000);
+    const g = legErrorGrid(leg, "start", nowMs);
     const q = g[Math.min(g.length - 1, Math.max(0, Math.round(level * g.length - 0.5)))];
     b = Math.min(-q, d - Math.min(histQ ?? 0, 0));
   } else {
@@ -209,8 +243,7 @@ export function anchoredMinutes(
   leg: TripLeg, side: LegSide, histMin: number | null | undefined, level = 0.5, nowMs = Date.now(),
 ): number | null {
   if (isLive(leg)) {
-    const exp = side === "start" ? leg.expectedStartTime : leg.expectedEndTime;
-    const g = prognosisErrorGrid((new Date(exp).getTime() - nowMs) / 60000);
+    const g = legErrorGrid(leg, side, nowMs);
     return g[Math.min(g.length - 1, Math.max(0, Math.round(level * g.length - 0.5)))];
   }
   if (histMin == null) return null;

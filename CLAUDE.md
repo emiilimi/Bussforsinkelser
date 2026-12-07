@@ -52,7 +52,7 @@ client/src/
     transfer-data.ts       Overgangsfiler fra R2: overgangs-gap, persentiler og legg-tider uten DuckDB
     line-shards.ts         Linjefiler fra R2: Linjeanalysens /distribution (standardvisningen) uten DuckDB
     trip-model.ts          Overgangs-/ankomstmodell: kildebelagte linjer (Bybanen), marginal-estimat, blanding m/ plan B, beslutningsregel
-    live-model.ts          Sanntid: legg med realtime bruker Enturs prognose + målt prognosefeil (PROGNOSIS_ERROR), ikke historikk oppå; uten sanntid forankres historikken i rutetiden (aimed*)
+    live-model.ts          Sanntid: legg med realtime bruker Enturs prognose + målt prognosefeil (PROGNOSIS_ERROR, per transportmiddel × prognosert forsinkelse × horisont), ikke historikk oppå; uten sanntid forankres historikken i rutetiden (aimed*). Bytter med sanntid veier i tillegg inn de målte dagene, flyttet til dagens prognose (STATUS.md 2026-12-07 (2))
     trip-shared.ts         Delte trip-typer + overgangs-gap-SQL (specific/fallback UNION), legStops(), probFromGaps()
     queryClient.ts         React Query config + apiRequest() wrapper
     RegionContext.tsx       Region/operator state (localStorage-persist)

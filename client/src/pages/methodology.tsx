@@ -1282,17 +1282,23 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <>
           <p>Når Entur har sanntid for en buss, viser Entur en forventet tid i stedet for
             rutetiden. Da bruker vi Enturs forventede tid, og legger til hvor mye slike
-            forventede tider pleier å bomme. Hvor mye de bommer, avhenger av hvor lenge det er til
-            avgang: ti minutter før er de sikrere enn en time før.</p>
-          <p>Historikken for avgangen bruker vi da ikke. Den vet ikke hva som skjer i dag, og å
-            legge den oppå Enturs tid ville telt forsinkelsen to ganger. Uten sanntid bruker vi
+            forventede tider pleier å bomme. Hvor mye de bommer, avhenger av transportmiddelet, av om
+            Entur allerede sier at avgangen er sen, og av hvor lenge det er til avgang: ti minutter
+            før er de sikrere enn en time før.</p>
+          <p>Avgangens egen forsinkelse fra andre dager legger vi ikke oppå Enturs tid. Den vet ikke
+            hva som skjer i dag, og det ville telt forsinkelsen to ganger. Uten sanntid bruker vi
             historikken, regnet fra rutetiden.</p>
+          <p>For et bytte bruker vi likevel de dagene vi har målt akkurat det byttet, flyttet til
+            dagens tider. De viser om de to avgangene pleier å være sene samtidig, for eksempel to
+            T-baner som går etter hverandre på samme spor. Det vet ikke Enturs tider.</p>
         </>,
         assumption: <>at bommen vi målte, er typisk også andre dager.</>,
         certainty: "partly",
-        basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, men bare
-          én dag (24. november 2026). Omtrent hver femte buss gikk mer enn 1 min før den forventede
-          tiden.</>,
+        basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, seks
+          dager (24.–30. november 2026), 35 000 prognoser. T-banen traff innen 1 min 78 % av
+          gangene. En buss Entur sa var i rute, gikk mer enn 1 min før den forventede tiden 2 % av
+          gangene; en buss som alt var minst 2 min sen, 22 %. Tog og båt er ikke målt og regnes
+          som buss.</>,
       },
       {
         title: "Reiser med bytte",

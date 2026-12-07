@@ -47,7 +47,7 @@ sys.path.insert(0, str(HERE.parent))
 import replay_trips as R  # noqa: E402
 
 ROOT = HERE.parents[1]
-OUT = ROOT / "data" / "triplab" / "entur"
+OUT = Path(os.environ.get("TRIPLAB_ENTUR_DIR") or ROOT / "data" / "triplab" / "entur")
 CALL_GAP_S = float(os.environ.get("TRIPLAB_CALL_GAP", "2.1"))
 HIST_DAYS = 65          # våre egne tall: siste N dager av samme dagtype (~3 mnd hverdager, som Entur)
 
@@ -161,6 +161,31 @@ def our_history(parquet_dir: str, keys: set[tuple[str, str]], day_type: str, bef
         if d in keep and delay is not None:
             hist[(line, stop)][ad].append(delay)
     return hist, dates
+
+
+# Prognosefeilen avhenger av transportmiddel og av om prognosen allerede sier
+# «forsinket» (målt 24.–30.11.2026): T-banen treffer innen 1 min 78 % av
+# gangene og går nesten aldri før skjermen; en buss som skjermen sier er i rute,
+# går > 1 min før bare 2 % av gangene, mens en buss som er ≥ 2 min sen går før
+# skjermen 22 % av gangene (den tar igjen). Grupper og bøtter må matche
+# prognosisGroup()/PROGNOSIS_ERROR i client/src/lib/live-model.ts.
+INF = math.inf
+PRED_BUCKETS = {
+    "bus": [(-INF, 0.5), (0.5, 2), (2, INF)],
+    "tram": [(-INF, 0.5), (0.5, INF)],
+    "metro": [(-INF, INF)],
+}
+HORIZON_BUCKETS = {
+    "bus": [(0, 5), (5, 15), (15, 30), (30, 61)],
+    "tram": [(0, 61)],
+    "metro": [(0, 61)],
+}
+
+
+def prognosis_group(mode: str | None) -> str:
+    """Enturs transportMode → gruppe i PROGNOSIS_ERROR. Tog, båt m.m. er ikke
+    målt (plattformene er fra labbens reiser) og bruker buss."""
+    return mode if mode in ("metro", "tram") else "bus"
 
 
 def pct(xs: list[float], q: float) -> float:
@@ -297,6 +322,7 @@ def cmd_evaluate(args) -> int:
 
     # 1. Sanntidsprognosen etter horisont
     pooled = defaultdict(list)   # alle dager, bare realtime=true → PROGNOSIS_ERROR
+    grouped = defaultdict(list)  # (gruppe, prognosert forsinkelse, horisont) → feil
     days_used = []
     for f in sorted(OUT.glob("snapshots_*.jsonl")):
         snaps = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -325,6 +351,10 @@ def cmd_evaluate(args) -> int:
                 flagged[(b, bool(s["inaccurate"]))].append(a - predicted)
                 if s.get("realtime"):
                     pooled[b].append(a - predicted)
+                    g = prognosis_group(s.get("mode"))
+                    pb = next(x for x in PRED_BUCKETS[g] if x[0] <= predicted < x[1])
+                    hb = next(x for x in HORIZON_BUCKETS[g] if x[0] <= horizon < x[1])
+                    grouped[(g, pb, hb)].append(a - predicted)
         days_used.append(day)
         print(f"\nSanntid {day}: faktisk − prognose (min), etter tid før avgang")
         for b in buckets:
@@ -341,16 +371,21 @@ def cmd_evaluate(args) -> int:
                     print(f"  predictionInaccurate=true {b[0]}–{b[1] - 1} min: {len(xs)}, "
                           f"|feil| ≤ 1 min {sum(1 for x in xs if abs(x) <= 1) / len(xs):.0%}")
 
-    if getattr(args, "quantiles", False) and pooled:
+    if getattr(args, "quantiles", False) and grouped:
         # Samme format som PROGNOSIS_ERROR i client/src/lib/live-model.ts
         print(f"\n// PROGNOSIS_ERROR — {len(days_used)} dager ({', '.join(days_used)}), realtime = true")
-        for b in [(0, 5), (5, 15), (15, 30), (30, 61)]:
-            xs = sorted(pooled[b])
-            if len(xs) < 40:
-                print(f"// {b}: for få ({len(xs)})")
-                continue
-            q = [pct(xs, 0.025 + 0.05 * i) for i in range(20)]
-            print(f"  {{ maxMin: {b[1] - 1}, n: {len(xs)}, q: [{', '.join(f'{v:.1f}' for v in q)}] }},")
+        for g in PRED_BUCKETS:
+            for pb in PRED_BUCKETS[g]:
+                for hb in HORIZON_BUCKETS[g]:
+                    xs = sorted(grouped[(g, pb, hb)])
+                    if len(xs) < 40:
+                        print(f"// {g} {pb} {hb}: for få ({len(xs)})")
+                        continue
+                    q = [pct(xs, 0.025 + 0.05 * i) for i in range(20)]
+                    lo = "-Infinity" if math.isinf(pb[0]) else f"{pb[0]:g}"
+                    hi = "Infinity" if math.isinf(pb[1]) else f"{pb[1]:g}"
+                    print(f'  {{ group: "{g}", minPred: {lo}, maxPred: {hi}, maxMin: {hb[1] - 1}, n: {len(xs)}, '
+                          f"q: [{', '.join(f'{v:.1f}' for v in q)}] }},")
 
     # 2. Empirisk p90: dekning mot faktisk dag
     for f in sorted(OUT.glob("empirical_*.json")):
