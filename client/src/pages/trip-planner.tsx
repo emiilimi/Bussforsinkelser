@@ -4153,6 +4153,7 @@ function TripCard({
                         showPct={showPct}
                         duckReady={duckReady}
                         duckQuery={duckQuery}
+                        statsWindow={statsWindow}
                       />
                     )}
                     {altOpenLeg === legIdx && (
@@ -4310,6 +4311,7 @@ function TripCard({
                       showPct={showPct}
                       duckReady={duckReady}
                       duckQuery={duckQuery}
+                      statsWindow={statsWindow}
                     />
                   )}
 
