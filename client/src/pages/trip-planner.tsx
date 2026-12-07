@@ -3619,9 +3619,6 @@ function TripCard({
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between gap-3 text-[13px]">
                 <span className="min-w-0 truncate">
-                  {recommended && (
-                    <strong className="mr-2 text-[11px] uppercase tracking-[0.1em]">Anbefalt</strong>
-                  )}
                   {boardFrom && <><span className="text-muted-foreground">Fra </span><span className="font-semibold">{boardFrom}</span></>}
                 </span>
                 <span className="shrink-0 text-muted-foreground">{formatDuration(pattern.duration)}</span>

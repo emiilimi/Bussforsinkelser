@@ -24,6 +24,8 @@
   `__reiseDebug` og valgregelen er uendret. NB: setningen «fremme innen X
   fire av fem dager» (som regner med plan B) og plan B-setningen finnes nå
   bare i kortene/plan B-visningen.
+- **«Anbefalt»-teksten på kortet er fjernet** (Emilie 7.12). Det valgte kortet
+  er fortsatt øverst og har tykkere ramme.
 
 ## Endringslogg — 2026-12-06 (2): /reise laster ikke DuckDB når overgangsfilene svarer (`perf/reise-nedlasting`)
 
