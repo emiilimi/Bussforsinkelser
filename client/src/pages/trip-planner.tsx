@@ -3155,8 +3155,9 @@ const BRANCH_FORK_H = 40;
 const BRANCH_LINE_H = 16;
 /** Plan B slutter minst så mye lavere enn plan A når den er senere fremme … */
 const BRANCH_MIN_EXTRA = 28;
-/** … og høyst så mye (lange ventetider skal ikke gi en meterlang strek). */
-const BRANCH_MAX_EXTRA = 280;
+/** … og høyst så mye (lange ventetider skal ikke gi en meterlang strek).
+ *  Gjelder ALT etter plan A-flagget, også avgangene i plan B. */
+const BRANCH_MAX_EXTRA = 120;
 
 type BranchNode = {
   key: string;
@@ -3222,7 +3223,21 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
   // Plan A sin egen skala, uten tak: med tak havnet en plan B som er fremme
   // SAMTIDIG som plan A langt over plan A-flagget (lang rest = mange px/min).
   const pxPerMin = yA / Math.max(1, (tA - t0) / 60000);
-  const yOf = (iso: string) => Math.max(0, (Date.parse(iso) - t0) / 60000) * pxPerMin;
+  // Etter plan A-flagget presses tiden sammen: alt mellom tA og plan B sin
+  // ankomst får høyst BRANCH_MAX_EXTRA px, fordelt forholdsmessig. Uten dette
+  // ble 40 min venting etter et 6-minutters plan A-legg ~800 px tom prikkestrek
+  // (Emilie 7.12: «ser ikke bra ut»).
+  const tEndB = chain[0]?.step ? Date.parse(chain[0].step.pattern.expectedEndTime) : tA;
+  const spanAfterA = Math.max(0, (tEndB - tA) / 60000);
+  const extraAfterA = spanAfterA > 0
+    ? Math.min(BRANCH_MAX_EXTRA, Math.max(BRANCH_MIN_EXTRA, spanAfterA * pxPerMin))
+    : 0;
+  const yOfMs = (ms: number) => {
+    const min = Math.max(0, (ms - t0) / 60000);
+    if (ms <= tA || spanAfterA <= 0) return min * pxPerMin;
+    return yA + extraAfterA * Math.min(1, (ms - tA) / 60000 / spanAfterA);
+  };
+  const yOf = (iso: string) => yOfMs(Date.parse(iso));
   const at = (iso: string) => formatTime(iso);
 
   const chip = (leg: TripLeg) => (
@@ -3333,9 +3348,7 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
       key: "end",
       // Samme skala som plan A, men alltid synlig lavere når den er senere —
       // og ikke uendelig lang når plan A sin rest er bare et par minutter.
-      want: tB > tA
-        ? yA + Math.min(BRANCH_MAX_EXTRA, Math.max(BRANCH_MIN_EXTRA, ((tB - tA) / 60000) * pxPerMin))
-        : yOf(step.pattern.expectedEndTime),
+      want: yOfMs(tB),
       lines: risky ? 3 : 2,
       dot: "flag",
       above: step.isWalk || endWalkMin >= 3 ? "dotted" : "solid",
@@ -3407,7 +3420,9 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
         />
       </div>
       <div className="flex items-start">
-        <div ref={leftRef} className="min-w-0 flex-1 space-y-3">{children}</div>
+        {/* max-w: på bred skjerm sto grenen helt ute i høyre kant (~1150 px),
+            langt fra plan A. Nå står den rett ved siden av. */}
+        <div ref={leftRef} className="min-w-0 flex-1 max-w-[24rem] space-y-3">{children}</div>
         <div
           ref={colRef}
           className="relative w-[40%] max-w-60 shrink-0"

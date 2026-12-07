@@ -5,6 +5,22 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (6): plan B-grenen kompakt; dialoger scroller
+
+- **Plan B-grenen** (`PlanBBranch`): tidsskalaen er plan A sin, så et kort
+  plan A-legg (R31 Kjelsås → Snippen, 6 min) ga ~20 px/min, og 40 min venting
+  på plan B ble en meterlang tom prikkestrek — bare ankomsten hadde tak. Nå
+  får ALT etter plan A-flagget høyst `BRANCH_MAX_EXTRA` (120) px, fordelt
+  forholdsmessig. Grenen sto også helt ute i høyre kant på bred skjerm (plan A
+  hadde `flex-1`); venstre kolonne har nå `max-w-[24rem]`, så grenen står
+  rett ved siden av. Testet: Nydalen → Snippen stasjon 20:55 (58 → R31, 17 %),
+  1380 px: grenen ~340 px høy, starter ved x≈700.
+- **Dialoger** (`components/ui/dialog.tsx`): overgangsanalysen med «Vis data»
+  og sanntidsblokken ble ~720 px høy; på en 600 px skjerm ble topp og bunn
+  kuttet og siden bak var låst — «låser seg når man scroller». `DialogContent`
+  har nå `max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain`.
+  Testet med musehjul ved 375×600: dialogen 16–584 px, scroller til bunnen.
+
 ## Endringslogg — 2026-12-07 (5): «Vis estimert forsinkelse» på reisekortene (`feat/estimert-forsinkelse`)
 
 Emilie: en knapp som legger P50-forsinkelsen på tidene på reisekortet, og et
