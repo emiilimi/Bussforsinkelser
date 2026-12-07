@@ -793,7 +793,7 @@ function transferBasisTitle(transfers: TransferInfo[]): string {
       case "blend": return `${name}: ${t.daysObserved} målte dager, supplert med hvor presise linjene er hver for seg.`;
       case "marginal": return `${name}: ingen felles målinger – anslått ut fra hvor presise linjene er hver for seg.`;
       case "reference": return `${name}: ${t.model.reference?.name ?? "linjen"} regnes etter ${t.model.reference?.source ?? "kilde"}.`;
-      case "live": return `${name}: ut fra sanntid – Enturs prognose og hvor mye prognosene vanligvis bommer.`;
+      case "live": return `${name}: ut fra sanntid – tidene Entur viser nå, og hvor mye slike tider pleier å bomme.`;
       default: return `${name}: mangler data.`;
     }
   });
@@ -2286,10 +2286,69 @@ type TransferInfo = {
     pMarg: number | null;
     /** Kildebelagt linje på en av sidene av byttet. */
     reference: ReferenceReliability | null;
+    /** Hvilke sider av byttet som har sanntid (basis "live"), og om den
+     *  utgående har egen historikk (uten: regnet som i rute). */
+    live?: { from: boolean; to: boolean; toHasHistory: boolean };
   };
 };
 
 const OBSERVATION_TABLE_LIMIT = 10;
+
+/** Minutter med norsk desimalkomma og uten «,0»: 3 → «3», 2.46 → «2,5». */
+function minText(x: number): string {
+  const r = Math.round(x * 10) / 10;
+  return (Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)).replace(".", ",");
+}
+
+/** Forklaringen i overgangsanalysen når minst én side av byttet har sanntid
+ *  (basis "live", lib/live-model): hvilke linjer det gjelder, hvor mye
+ *  skjermtidene bommer, og hvorfor sjansen er under 100 % selv med margin. */
+function LiveTransferText({ info }: { info: TransferInfo }) {
+  const live = info.model.live ?? { from: true, to: true, toHasHistory: true };
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const inName = info.fromLine ? `linje ${info.fromLine}` : "avgangen du kommer med";
+  const outName = info.toLine ? `linje ${info.toLine}` : "avgangen du bytter til";
+  const margin = info.buffer - info.walkTime;
+  const leeway = margin - TRANSFER_MARGIN_MIN;
+  const pct = Math.round(info.probs.default * 100);
+  // Utgående side uten sanntid og uten historikk regnes som i rute (trip-model).
+  const outVaries = live.to || live.toHasHistory;
+  const inWhen = live.from ? "enn skjermen sier" : "enn ventet";
+  const outWhen = live.to ? "enn skjermen sier" : "enn ventet";
+
+  const liveWho = live.from && live.to
+    ? `${cap(inName)} og ${outName} har`
+    : `${cap(live.from ? inName : outName)} har`;
+  const otherSide = !live.from
+    ? `${cap(inName)} har ikke sanntid ennå. Der bruker vi hvor presis den pleier å være når den kommer hit.`
+    : !live.to
+      ? live.toHasHistory
+        ? `${cap(outName)} har ikke sanntid ennå. Der bruker vi hvor presis den pleier å være herfra.`
+        : `${cap(outName)} har ikke sanntid ennå, og vi har ikke målt den her, så vi regner den som i rute.`
+      : null;
+  const why = pct >= 100
+    ? null
+    : leeway > 0
+      ? `Derfor ${pct} % og ikke 100 %: ` + (outVaries
+        ? (inWhen === outWhen
+          ? `kommer ${inName} senere og går ${outName} tidligere ${inWhen}`
+          : `kommer ${inName} senere ${inWhen} og går ${outName} tidligere ${outWhen}`) +
+          `, kan de til sammen spise opp mer enn ${minText(leeway)} av de ${minText(margin)} minuttene, og da har du under ${TRANSFER_MARGIN_MIN} min igjen.`
+        : `kommer ${inName} mer enn ${minText(leeway)} min senere ${inWhen}, har du under ${TRANSFER_MARGIN_MIN} min igjen.`)
+      : `Etter planen har du under ${TRANSFER_MARGIN_MIN} min til overs, så byttet holder bare når ${inName} kommer tidligere ${inWhen}` +
+        (outVaries ? ` eller ${outName} går senere ${outWhen}.` : ".");
+
+  return (
+    <p className="text-[11px] leading-snug">
+      {liveWho} sanntid nå, så vi regner fra tidene Entur viser, ikke fra rutetiden. Slike tider
+      bommer litt: omtrent halvparten treffer innen ett minutt
+      {live.to ? <>, og cirka hver femte avgang går mer enn ett minutt <em>tidligere</em> enn skjermen sier.</> : "."}
+      {otherSide && <> {otherSide}</>}
+      {why && <> {why}</>}
+      {" "}Hvordan akkurat dette byttet har gått andre dager, teller ikke med: sanntiden sier mer om i dag.
+    </p>
+  );
+}
 
 /** Overgangsanalyse-dialog for én overgang: de tre sannsynlighetene, datakilde,
  *  og ("Vis data") de siste faktiske forekomstene av overgangen — samme idé
@@ -2322,14 +2381,14 @@ function TransferAnalysisDialog({
             {info.fromLine && info.toLine && <> linje {info.fromLine} → {info.toLine}</>}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Planlagt margin {(info.buffer - info.walkTime).toFixed(1)} min
+            Planlagt margin {minText(info.buffer - info.walkTime)} min
             {info.walkTime > 0 ? (
-              <> utover gange ({info.walkTime.toFixed(1)} min) — {info.buffer.toFixed(0)} min gap totalt.</>
+              <> i tillegg til {minText(info.walkTime)} min gange ({minText(info.buffer)} min fra ankomst til avgang).</>
             ) : (
               <> (ingen gange nødvendig).</>
             )}{" "}
             {info.model.basis === "live"
-              ? "Regnet ut fra sanntid, ikke historikk."
+              ? null
               : info.model.basis === "marginal" || info.model.basis === "reference"
                 ? "Ingen felles målinger av de to avgangene — anslått ut fra hver side for seg."
                 : "Sannsynlighetene telles opp dag for dag i historikken — ingen simulering."}
@@ -2339,17 +2398,11 @@ function TransferAnalysisDialog({
         {info.probs.default >= 0 && (info.model.basis === "marginal" || info.model.basis === "reference" || info.model.basis === "live") ? (
           <div className="flex flex-col gap-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">Rekker byttet ({TRANSFER_MARGIN_MIN} min margin):</span>
+              <span className="text-muted-foreground">Rekker byttet med minst {TRANSFER_MARGIN_MIN} min til overs:</span>
               {probabilityBadge(info.probs.default)}
             </div>
             {info.model.basis === "live" ? (
-              <p className="text-[11px] leading-snug">
-                <strong>Sanntid.</strong> Entur har prognoser for {info.fromLine ?? "bussen inn"}
-                {" "}eller {info.toLine ?? "bussen ut"} akkurat nå, og gapet over bygger på dem. Prognosene
-                bommer: omtrent halvparten treffer innen ett minutt, og cirka hver femte buss går mer enn
-                ett minutt <em>tidligere</em> enn skjermen sier. Det er regnet med her. Hvordan byttet
-                pleier å gå en vanlig dag, brukes ikke, siden vi vet hvordan det går i dag.
-              </p>
+              <LiveTransferText info={info} />
             ) : info.model.basis === "reference" && info.model.reference ? (
               <p className="text-[11px] leading-snug">
                 {referenceSentence(info.model.reference)}{" "}
@@ -3597,7 +3650,10 @@ function TripCard({
           days: gapResult?.pool.days ?? 0,
           probs: probsFrom(gapResult?.pool.gaps ?? []),
         },
-        model: { basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + TRANSFER_MARGIN_MIN), reference },
+        model: {
+          basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + TRANSFER_MARGIN_MIN), reference,
+          live: { from: liveA, to: liveB, toHasHistory: depGrid != null },
+        },
       });
     }
 

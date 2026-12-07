@@ -5,6 +5,44 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07: overgangsanalysen med sanntid, tekst og tall
+
+Emilie limte inn sanntidsteksten fra overgangsanalysen («Planlagt margin 3.0
+min … Rekker byttet (1 min margin): 76% … prognoser for 5 eller 3 … gapet
+over …»).
+
+- **Tallet stemmer.** Regnet ut på nytt fra `PROGNOSIS_ERROR`
+  (`lib/live-model.ts`) med `transferProbFromMarginals`: 3 min planlagt
+  margin, krav 1 min → 73–78 % når BEGGE sider har sanntid, avhengig av hvor
+  lenge det er til ankomst/avgang (76,5 % når begge er < 4 min unna). Begge
+  leggenes prognosefeil er med (ankomst for den første, avgang for den neste,
+  antatt uavhengige). Bare innkommende med sanntid gir 76–83 %, bare utgående
+  89–91 % (den utgående regnes da med sin historikk).
+- **Feil i teksten:** «Entur har prognoser for 5 eller 3» brukte bare
+  linjenumrene og «eller» — ble lest som tall, og sa ikke hvilken side som
+  hadde sanntid. «Regnet ut fra sanntid, ikke historikk» var feil når bare
+  én side har sanntid (den andre bruker historikken sin). Nå:
+  `TransferInfo.model.live = { from, to, toHasHistory }`, og
+  `LiveTransferText` sier «Linje 5 og linje 3 har sanntid nå …», eller hvilken
+  som mangler sanntid og hva vi gjør med den.
+- **Hvorfor under 100 %** står i én setning: «Derfor 76 % og ikke 100 %:
+  kommer linje 5 senere og går linje 3 tidligere enn skjermen sier, kan de til
+  sammen spise opp mer enn 2 av de 3 minuttene, og da har du under 1 min
+  igjen.»
+- Desimalkomma (`minText`: «3», «2,9»), «gap totalt» → «min fra ankomst til
+  avgang», «Rekker byttet (1 min margin)» → «Rekker byttet med minst 1 min til
+  overs», sanntid står bare én gang, «gapet over» er borte. Tooltipen
+  (`transferBasisTitle`) sier «tidene Entur viser nå» i stedet for «prognose».
+- Metodesiden («Når bussen allerede er underveis») sier det samme og er
+  uendret.
+- Sjekket lokalt (Holmenkollen → Ullevål stadion, T-bane 1 → 4 på
+  Majorstuen, begge med sanntid): 73 %, som utregningen gir for 2,9 min
+  margin, ~25 og ~31 min fram.
+
+**Ikke rettet (kortet, ikke dialogen):** kortet viser fortsatt «Overgang: 5 min
+(2.4 min gange)» med punktum, og «20 dager med dine egne avganger … ca. 7 av 10
+dager» selv når tallet bygger på sanntid, ikke dagene.
+
 ## Endringslogg — 2026-12-07: plan B som gren i tidslinjen (`feat/planb-gren`)
 
 I det utvidede kortet (enkel visning) åpnet «Vis plan B» før en boks under
