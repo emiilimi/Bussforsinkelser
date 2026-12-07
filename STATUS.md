@@ -5,6 +5,19 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (7): overgangstid som glider 0–10 min (`feat/estimert-forsinkelse`)
+
+«Overgangstid» under Flere filtre var en nedtrekksliste i rar rekkefølge
+(Standard 2 min, 0 sek, 30 sek, 1, 3, 5, 10 min). Nå en glider fra 0 til 10 min
+i hele minutter (Emilie 7.12), full bredde på mobil. 2 min er Enturs standard
+og merkes «(standard)»: da sendes ingen `transferSlack`, og ekstra-søkene
+(0 s ved knappe bytter, 300 s) kjøres som før. Alle andre verdier sendes som
+`minutter × 60` alene, uten ekstra-søk — som da du valgte i lista. 0 min merkes
+«(alle bytter)». 30 sek finnes ikke lenger. Verdien huskes ikke (et filter,
+ikke en innstilling). Testet med ekte klikk og dra (375 px og desktop): 8 min
+→ hovedsøket fikk `transferSlack: 480` og ingen ekstra-søk; tilbake til 2 →
+ingen verdi + ekstra-søk 0 og 300.
+
 ## Endringslogg — 2026-12-07 (6): plan B-grenen kompakt; dialoger scroller
 
 - **Plan B-grenen** (`PlanBBranch`): tidsskalaen er plan A sin, så et kort

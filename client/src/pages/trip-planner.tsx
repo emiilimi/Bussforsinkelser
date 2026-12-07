@@ -233,6 +233,8 @@ const SPRINT_MARGIN_MIN = SPRINT_MARGIN_SEC / 60;
  *  avgang. Var 2 min fram til 2026-12-02; Emilie: «trenger bare være 1 min».
  *  Brukes i prosenten på kortet, poengsummen, P80 og plan B. */
 const TRANSFER_MARGIN_MIN = 1;
+/** Enturs egen minste byttetid (min) — glideren står her som standard. */
+const ENTUR_DEFAULT_SLACK_MIN = 2;
 
 /** Marginen et bytte krever utover gangtiden. T-bane → T-bane uten gange
  *  (samme plattform eller rett over) krever 0 min (Emilie 2026-12-07: «Dersom
@@ -5618,7 +5620,9 @@ export default function TripPlanner() {
   }, [walkSpeedKmh, sprintSpeedKmh]);
 
   const [maxTransfers, setMaxTransfers] = useState("any");
-  const [transferSlack, setTransferSlack] = useState("default");
+  // Overgangstid til Entur i hele minutter (glider 0–10, Emilie 7.12).
+  // 2 = Enturs standard: da sendes ingen verdi, og ekstra-søkene kjøres.
+  const [transferSlackMin, setTransferSlackMin] = useState(ENTUR_DEFAULT_SLACK_MIN);
   const [selectedModes, setSelectedModes] = useState<string[]>(["bus", "tram", "rail", "metro", "water", "coach", "air"]);
   const [wheelchairAccessible, setWheelchairState] = useState(() => readNumPref("sentur_rullestol", 0, 0, 1) === 1);
   const setWheelchairAccessible = (on: boolean) => { setWheelchairState(on); writePref("sentur_rullestol", on ? "1" : "0"); };
@@ -6077,7 +6081,7 @@ export default function TripPlanner() {
       const walkSpeedMs = walkSpeedKmh / 3.6;
 
       // 2. Fetch trip from Entur
-      const userSlack = transferSlack !== "default" ? parseInt(transferSlack) : undefined;
+      const userSlack = transferSlackMin !== ENTUR_DEFAULT_SLACK_MIN ? transferSlackMin * 60 : undefined;
       const tripBody = {
         from: locationRef(fromStop),
         to: locationRef(toStop),
@@ -6676,9 +6680,14 @@ export default function TripPlanner() {
                   </div>
 
                   {/* Transfer slack — sendes til Entur, styrer HVILKE reiser vi får */}
-                  <div>
+                  <div className="col-span-2">
                     <Label className="text-xs text-muted-foreground flex items-center gap-1">
-                      Overgangstid
+                      Overgangstid:{" "}
+                      <span className="whitespace-nowrap">
+                        <span className="font-mono text-foreground">{transferSlackMin} min</span>
+                        {transferSlackMin === ENTUR_DEFAULT_SLACK_MIN && " (standard)"}
+                        {transferSlackMin === 0 && " (alle bytter)"}
+                      </span>
                       <InfoTip>
                         Minste byttetid <strong>Entur</strong> godtar når de setter sammen
                         reiseforslag. Sendes til Journey Planner API-et og endrer{" "}
@@ -6687,20 +6696,19 @@ export default function TripPlanner() {
                         bytte, søker vi også med 5 min for å finne tryggere alternativer.
                       </InfoTip>
                     </Label>
-                    <Select value={transferSlack} onValueChange={setTransferSlack}>
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="default">Standard (2 min)</SelectItem>
-                        <SelectItem value="0">0 sek (alle bytter)</SelectItem>
-                        <SelectItem value="30">30 sek</SelectItem>
-                        <SelectItem value="60">1 min</SelectItem>
-                        <SelectItem value="180">3 min</SelectItem>
-                        <SelectItem value="300">5 min (trygt)</SelectItem>
-                        <SelectItem value="600">10 min (ekstra trygt)</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <div className="px-1 pt-3">
+                      <Slider
+                        value={[transferSlackMin]}
+                        onValueChange={(v) => setTransferSlackMin(v[0])}
+                        min={0}
+                        max={10}
+                        step={1}
+                        aria-label="Overgangstid i minutter"
+                      />
+                      <div className="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden>
+                        <span>0</span><span>5</span><span>10 min</span>
+                      </div>
+                    </div>
                   </div>
 
                 </div>
