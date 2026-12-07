@@ -5,6 +5,22 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (8): estimat-kortene — sanntid i rødt, forklaringen nederst
+
+Emilie: linja under tidslinjen («~ ankomst: sanntid med margin …», «Sanntid:
+T-bane 5, tog R31») skjules på det lukkede kortet og vises heller nederst når
+kortet åpnes; sanntid i røde tall som hos Entur.
+- Forklaringen (`estLegend`, `[data-est-legend]`) står nå over «Vis kart /
+  Del reisen» i det utvidede kortet. Sanntid der heter «Røde tider er sanntid
+  (T-bane 5, T-bane 3)».
+- Med «Vis estimert forsinkelse» på er sanntidstider røde også når de er lik
+  rutetiden (`LegTime live`); «sanntid»-merknaden under tiden er borte.
+  «rutetid» under tider uten målinger står fortsatt — det er eneste tegnet på
+  det lukkede kortet. Uten bryteren er tidene som før (rødt bare når
+  sanntid ≠ rutetid).
+- Testet 375 px med sanntid (Kringsjå → Skullerud 19:57): tidene røde, ingen
+  linje på lukkede kort, forklaringen nederst i det åpne.
+
 ## Endringslogg — 2026-12-07 (7): overgangstid som glider 0–10 min (`feat/estimert-forsinkelse`)
 
 «Overgangstid» under Flere filtre var en nedtrekksliste i rar rekkefølge
@@ -48,8 +64,8 @@ har sin egen P50/P80/P95-avkryssing, urørt).
   `sentur_estimat_niva`). Av som standard.
 - **Tidene** (`EstLegTime`): «~11:50» med rutetiden lite under når de er
   ulike, både i den vannrette tidslinjen (under hver linjebrikke + flagget) og
-  i den loddrette i det utvidede kortet. Legg med **sanntid**: Enturs tid og
-  «sanntid» under, ingen historikk oppå (`lib/live-model`). Legg **uten
+  i den loddrette i det utvidede kortet. Legg med **sanntid**: Enturs tid
+  (i rødt fra (8)), ingen historikk oppå (`lib/live-model`). Legg **uten
   målinger**: rutetiden og «rutetid» under.
 - **Linje under tidslinjen** på hvert kort sier hva tidene er: «~ estimat» /
   «~ senere bare 1 av 5 dager» / «~ senere bare 1 av 20 dager», «Sanntid: T-bane 5, T-bane 3», «Ingen målinger for

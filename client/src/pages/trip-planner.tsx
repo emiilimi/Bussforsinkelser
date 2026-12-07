@@ -682,12 +682,19 @@ function scoreTenths(p: number): number {
   return Math.min(10, Math.max(0, Math.floor(p * 10 + 0.25)));
 }
 
-/** Klokkeslett som på Entur: sanntid i rødt og rutetiden strøket, når de er ulike. */
-function LegTime({ expected, aimed, strong = false }: { expected: string; aimed?: string; strong?: boolean }) {
+/** Klokkeslett som på Entur: sanntid i rødt og rutetiden strøket, når de er ulike.
+ *  `live`: sanntid i rødt også når den er lik rutetiden («Vis estimert forsinkelse»). */
+function LegTime({ expected, aimed, strong = false, live = false }: { expected: string; aimed?: string; strong?: boolean; live?: boolean }) {
   const base = cn("font-mono leading-tight tabular-nums", strong ? "text-[15px] font-bold" : "text-[13px]");
   // Sammenlign klokkeslettene slik de vises — sekunder fra hverandre ga
   // «11:00» i rødt over en strøket «11:00».
-  if (!aimed || formatTime(aimed) === formatTime(expected)) return <span className={base}>{formatTime(expected)}</span>;
+  if (!aimed || formatTime(aimed) === formatTime(expected)) {
+    return (
+      <span className={cn(base, live && "text-red-700 dark:text-red-400")} aria-label={live ? `sanntid ${formatTime(expected)}` : undefined}>
+        {formatTime(expected)}
+      </span>
+    );
+  }
   return (
     <span className="flex flex-col items-start">
       <span className={cn(base, "text-red-700 dark:text-red-400")}>{formatTime(expected)}</span>
@@ -1055,18 +1062,19 @@ type CardEstimates = {
 
 /**
  * Tid på kortet: med estimat «~11:50» og rutetiden lite under, med sanntid
- * Enturs tid og «sanntid», uten målinger rutetiden og «rutetid».
+ * Enturs tid i rødt, uten målinger rutetiden og «rutetid».
  */
 function EstLegTime({ est, expected, aimed, strong = false }: {
   est?: EstTime; expected: string; aimed?: string; strong?: boolean;
 }) {
   if (!est || est.kind === "pending") return <LegTime expected={expected} aimed={aimed} strong={strong} />;
-  const note = "font-sans text-[10px] leading-tight text-muted-foreground";
-  if (est.kind === "none" || est.kind === "live") {
+  // Sanntid: rødt, som hos Entur (Emilie 7.12) — ingen merknad under.
+  if (est.kind === "live") return <LegTime expected={expected} aimed={aimed} strong={strong} live />;
+  if (est.kind === "none") {
     return (
       <span className="flex flex-col items-start">
         <LegTime expected={expected} aimed={aimed} strong={strong} />
-        <span className={note}>{est.kind === "live" ? "sanntid" : "rutetid"}</span>
+        <span className="font-sans text-[10px] leading-tight text-muted-foreground">rutetid</span>
       </span>
     );
   }
@@ -4391,6 +4399,42 @@ function TripCard({
       planBInfo, estimatedTimes.boardBuffer.normal, estimatedTimes.boardBuffer.high, estimatedTimes.earlyShare,
       estimatedTimes.boardLabel, estimatedTimes.boardLive, estimatedTimes.noData]);
 
+  // Forklaringen av tidene («~ estimat», sanntid, ingen målinger) — nederst i
+  // det utvidede kortet (Emilie 7.12: skjult på det lukkede kortet).
+  const estLegend = cardEst && simple && !isWalkOnlyPattern(pattern) ? (() => {
+    const anyPending = cardEst.arrival.kind === "pending"
+      || Array.from(cardEst.start.values()).some((e) => e.kind === "pending");
+    // Historikk på minst én tid (ankomsten teller bare når siste
+    // legg ikke har sanntid — da er den prognosen + feilmarginen).
+    const anyEst = (cardEst.arrival.kind === "est" && !cardEst.arrivalLive)
+      || Array.from(cardEst.start.values()).concat(Array.from(cardEst.end.values())).some((e) => e.kind === "est");
+    const parts: React.ReactNode[] = [];
+    if (anyPending) {
+      parts.push(<span key="p" className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Henter forsinkelsen …</span>);
+    } else if (anyEst) {
+      parts.push(<span key="e">~ {ESTIMATE_LEVELS[estimate!].legend}</span>);
+    }
+    if (!anyPending && cardEst.arrival.kind === "est" && cardEst.arrivalLive) {
+      parts.push(<span key="a">~ ankomst: sanntid med margin for {transferAnalysis.hasTransfers ? "byttet og " : ""}prognosen</span>);
+    }
+    if (cardEst.live.length > 0) parts.push(<span key="l">Røde tider er sanntid ({cardEst.live.join(", ")})</span>);
+    if (!anyPending && cardEst.noData.length > 0) {
+      const plain = cardEst.noData.filter((x) => !cardEst.byType.includes(x));
+      const typed = cardEst.noData.filter((x) => cardEst.byType.includes(x));
+      if (plain.length > 0) parts.push(<span key="n">Ingen målinger for {plain.join(", ")} – rutetid</span>);
+      if (typed.length > 0) {
+        parts.push(<span key="t">Ingen målinger for {typed.join(", ")} – ankomst anslått ut fra lignende linjer</span>);
+      }
+    }
+    if (!anyPending && cardEst.arrivalUnknown) parts.push(<span key="u">Ankomst: mangler data om byttet</span>);
+    if (!anyPending && parts.length === 0) parts.push(<span key="z">Ingen målinger – rutetid</span>);
+    return (
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" data-est-legend>
+        {parts}
+      </div>
+    );
+  })() : null;
+
   return (
     <Card className={cn("transition-colors", simple
       ? recommended && "border-2 border-foreground"
@@ -4459,40 +4503,6 @@ function TripCard({
                 <span className="shrink-0 text-muted-foreground">{formatDuration(pattern.duration)}</span>
               </div>
               <TripTimeline pattern={pattern} est={cardEst} />
-              {cardEst && !isWalkOnlyPattern(pattern) && (() => {
-                // Synlig svar på valget for hvert kort, også når tallene mangler.
-                const anyPending = cardEst.arrival.kind === "pending"
-                  || Array.from(cardEst.start.values()).some((e) => e.kind === "pending");
-                // Historikk på minst én tid (ankomsten teller bare når siste
-                // legg ikke har sanntid — da er den prognosen + feilmarginen).
-                const anyEst = (cardEst.arrival.kind === "est" && !cardEst.arrivalLive)
-                  || Array.from(cardEst.start.values()).concat(Array.from(cardEst.end.values())).some((e) => e.kind === "est");
-                const parts: React.ReactNode[] = [];
-                if (anyPending) {
-                  parts.push(<span key="p" className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Henter forsinkelsen …</span>);
-                } else if (anyEst) {
-                  parts.push(<span key="e">~ {ESTIMATE_LEVELS[estimate!].legend}</span>);
-                }
-                if (!anyPending && cardEst.arrival.kind === "est" && cardEst.arrivalLive) {
-                  parts.push(<span key="a">~ ankomst: sanntid med margin for {transferAnalysis.hasTransfers ? "byttet og " : ""}prognosen</span>);
-                }
-                if (cardEst.live.length > 0) parts.push(<span key="l">Sanntid: {cardEst.live.join(", ")}</span>);
-                if (!anyPending && cardEst.noData.length > 0) {
-                  const plain = cardEst.noData.filter((x) => !cardEst.byType.includes(x));
-                  const typed = cardEst.noData.filter((x) => cardEst.byType.includes(x));
-                  if (plain.length > 0) parts.push(<span key="n">Ingen målinger for {plain.join(", ")} – rutetid</span>);
-                  if (typed.length > 0) {
-                    parts.push(<span key="t">Ingen målinger for {typed.join(", ")} – ankomst anslått ut fra lignende linjer</span>);
-                  }
-                }
-                if (!anyPending && cardEst.arrivalUnknown) parts.push(<span key="u">Ankomst: mangler data om byttet</span>);
-                if (!anyPending && parts.length === 0) parts.push(<span key="z">Ingen målinger – rutetid</span>);
-                return (
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" data-est-legend>
-                    {parts}
-                  </div>
-                );
-              })()}
               <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-[13px]">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                   {isWalkOnlyPattern(pattern) ? (
@@ -5331,6 +5341,8 @@ function TripCard({
             </>
           );
           })()}
+
+          {estLegend}
 
           {/* Rutekart — nederst i reiseforslaget. Lat: Leaflet/kartflisene
               lastes først når brukeren klikker «Vis kart». */}
