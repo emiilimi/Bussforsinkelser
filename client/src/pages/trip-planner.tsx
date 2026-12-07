@@ -62,7 +62,7 @@ import {
   transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile, mixtureGrid,
   ON_TIME_TARGET, SAFER_HINT_LEVEL, SAFER_HINT_MAX_EARLIER_MIN, frequencyWords, MARGINAL_PRIOR_DAYS,
 } from "@/lib/trip-model";
-import { isLive, liveDelayMin, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
+import { isLive, liveDelayMin, legErrorGrid, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -2310,11 +2310,25 @@ type TransferInfo = {
      *  utgående har egen historikk (uten: regnet som i rute), hvor mye de målte
      *  gapene er flyttet for dagens prognose (min), og hvor mange målte
      *  overganger (egne + sammenlignbare) som er veid inn. */
-    live?: { from: boolean; to: boolean; toHasHistory: boolean; gapShift: number; measuredDays: number };
+    live?: { from: boolean; to: boolean; toHasHistory: boolean; gapShift: number; measuredDays: number; view?: LiveView };
   };
 };
 
 const OBSERVATION_TABLE_LIMIT = 10;
+
+/** Det overgangsanalysen viser om sanntiden for et bytte (se LiveTransferView). */
+type LiveView = {
+  aimedArr: string; aimedDep: string; expArr: string; expDep: string;
+  /** Planlagt tid fra ankomst til avgang etter rutetiden (min). */
+  aimedGap: number;
+  /** Andel ankomster > 1 min senere enn skjermen (null = ingen sanntid inn). */
+  arrLateShare: number | null;
+  /** Andel avganger > 1 min tidligere enn skjermen (null = ingen sanntid ut). */
+  depEarlyShare: number | null;
+  modeA: string; modeB: string;
+  /** Samme bytte uten sanntid (målte dager + linjenes fordeling etter rutetiden), −1 = ukjent. */
+  pNoLive: number;
+};
 
 /** Minutter med norsk desimalkomma og uten «,0»: 3 → «3», 2.46 → «2,5». */
 function minText(x: number): string {
@@ -2322,64 +2336,118 @@ function minText(x: number): string {
   return (Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)).replace(".", ",");
 }
 
-/** Forklaringen i overgangsanalysen når minst én side av byttet har sanntid
- *  (basis "live", lib/live-model): hvilke linjer det gjelder, hvor mye
- *  skjermtidene bommer, og hvorfor sjansen er under 100 % selv med margin. */
-function LiveTransferText({ info }: { info: TransferInfo }) {
-  const live = info.model.live ?? { from: true, to: true, toHasHistory: true, gapShift: 0, measuredDays: 0 };
+/** Hvem skjermtidene bommer for, i PROGNOSIS_ERROR-gruppene (lib/live-model):
+ *  T-bane og trikk er målt for seg, alt annet bruker buss-tallene. */
+function prognosisNoun(mode: string): { noun: string; note: string | null } {
+  if (mode === "metro") return { noun: "T-bane", note: null };
+  if (mode === "tram") return { noun: "trikk", note: null };
+  if (mode === "bus" || mode === "coach") return { noun: "buss", note: null };
+  return { noun: "buss", note: `${modeLabel(mode).toLowerCase()} er ikke målt for seg, så vi bruker tallene for buss` };
+}
+
+/** «2 av 100», eller «nesten aldri» når det er under 1 av 100. */
+function per100(share: number): string {
+  const n = Math.round(share * 100);
+  return n < 1 ? "nesten aldri" : `i ${n} av 100 tilfeller`;
+}
+
+/** Sanntidsvisningen i overgangsanalysen (basis "live", lib/live-model):
+ *  hva Entur sier nå mot rutetiden, hvor ofte skjermtidene bommer, og hvordan
+ *  prosenten blir til — med tallet uten sanntid ved siden av, så det er
+ *  tydelig hvorfor prosenten kan avvike fra tabellen over målte dager. */
+function LiveTransferView({ info }: { info: TransferInfo }) {
+  const live = info.model.live;
+  const view = live?.view;
+  if (!live || !view) return null;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const inName = info.fromLine ? `linje ${info.fromLine}` : "avgangen du kommer med";
   const outName = info.toLine ? `linje ${info.toLine}` : "avgangen du bytter til";
-  const margin = info.buffer - info.walkTime;
-  const need = info.marginMin;
-  const leeway = margin - need;
   const pct = Math.round(info.probs.default * 100);
-  // Utgående side uten sanntid og uten historikk regnes som i rute (trip-model).
-  const outVaries = live.to || live.toHasHistory;
-  const inWhen = live.from ? "enn skjermen sier" : "enn ventet";
-  const outWhen = live.to ? "enn skjermen sier" : "enn ventet";
+  const need = info.walkTime + info.marginMin;
+  const liveGap = (new Date(view.expDep).getTime() - new Date(view.expArr).getTime()) / 60000;
+  const gapCell = (g: number) => (g >= 0 ? `${minText(g)} min` : `${minText(-g)} min for sent`);
+  const noLiveCell = <span className="text-muted-foreground">ingen sanntid</span>;
 
-  const liveWho = live.from && live.to
-    ? `${cap(inName)} og ${outName} har`
-    : `${cap(live.from ? inName : outName)} har`;
+  // 2. Hvor ofte skjermtidene bommer, med tall fra PROGNOSIS_ERROR.
+  const errA = view.arrLateShare != null ? prognosisNoun(view.modeA) : null;
+  const errB = view.depEarlyShare != null ? prognosisNoun(view.modeB) : null;
+  const errParts: string[] = [];
+  if (errA && view.arrLateShare != null) {
+    errParts.push(`${inName} kommer mer enn 1 min senere enn skjermen sier ${per100(view.arrLateShare)} (${errA.noun})`);
+  }
+  if (errB && view.depEarlyShare != null) {
+    errParts.push(`${outName} går mer enn 1 min før skjermen sier ${per100(view.depEarlyShare)} (${errB.noun})`);
+  }
+  const errNotes = [errA?.note, errB?.note].filter((n): n is string => !!n);
   const otherSide = !live.from
-    ? `${cap(inName)} har ikke sanntid ennå. Der bruker vi hvor presis den pleier å være når den kommer hit.`
+    ? `${cap(inName)} har ikke sanntid ennå, så der bruker vi hvor presis den pleier å være når den kommer hit.`
     : !live.to
       ? live.toHasHistory
-        ? `${cap(outName)} har ikke sanntid ennå. Der bruker vi hvor presis den pleier å være herfra.`
+        ? `${cap(outName)} har ikke sanntid ennå, så der bruker vi hvor presis den pleier å være herfra.`
         : `${cap(outName)} har ikke sanntid ennå, og vi har ikke målt den her, så vi regner den som i rute.`
       : null;
+
+  // 3. Hvordan prosenten blir til.
+  const shift = Math.abs(live.gapShift) >= 0.5
+    ? ` I dag har byttet ${minText(Math.abs(live.gapShift))} min ${live.gapShift < 0 ? "mindre" : "mer"} tid enn det pleier, så hver målt dag er flyttet like mye.`
+    : " Tidene i dag er omtrent som de pleier, så de målte dagene er nesten ikke flyttet.";
+  const how = live.measuredDays > 0
+    ? `Vi tar de ${live.measuredDays} gangene vi har målt byttet (dine avganger og sammenlignbare), flytter dem til tidene Entur viser nå, og legger til hvor mye skjermen kan bomme.${shift}`
+    : "Vi har ikke målt dette byttet før, så vi regner fra tidene Entur viser nå og hvor mye skjermen kan bomme, for hver avgang for seg.";
+  const noLive = view.pNoLive >= 0 ? Math.round(view.pNoLive * 100) : null;
+  // Hvorfor under 100 %: det skjermtidene kan bomme med, mot det du har til overs.
+  const spare = liveGap - need;
   const why = pct >= 100
     ? null
-    : leeway > 0
-      ? `Derfor ${pct} % og ikke 100 %: ` + (outVaries
-        ? (inWhen === outWhen
-          ? `kommer ${inName} senere og går ${outName} tidligere ${inWhen}`
-          : `kommer ${inName} senere ${inWhen} og går ${outName} tidligere ${outWhen}`) +
-          (need > 0
-            ? `, kan de til sammen spise opp mer enn ${minText(leeway)} av de ${minText(margin)} minuttene, og da har du under ${need} min igjen.`
-            : `, kan de til sammen spise opp alle de ${minText(margin)} minuttene, og da går ${outName} før du er der.`)
-        : need > 0
-          ? `kommer ${inName} mer enn ${minText(leeway)} min senere ${inWhen}, har du under ${need} min igjen.`
-          : `kommer ${inName} mer enn ${minText(margin)} min senere ${inWhen}, går ${outName} før du er der.`)
-      : `Etter planen har du ${need > 0 ? `under ${need} min` : "ingenting"} til overs, så byttet holder bare når ${inName} kommer tidligere ${inWhen}` +
-        (outVaries ? ` eller ${outName} går senere ${outWhen}.` : ".");
-
-  const measured = live.measuredDays > 0
-    ? `Vi har også målt dette byttet ${live.measuredDays} ganger (dine avganger og sammenlignbare). ` +
-      "De viser hvor mye gapet pleier å variere, og om de to avgangene ofte er sene samtidig. " +
-      "Det teller med, flyttet til dagens tider."
-    : "Vi har ikke målt dette byttet før, så vi regner de to avgangene hver for seg.";
+    : spare > 0
+      ? `Under 100 % fordi ${inName} kan komme senere og ${outName} gå tidligere enn skjermen sier, og ${minText(spare)} min til overs kan bli spist opp.`
+      : `Etter tidene Entur viser nå har du ikke tid nok, så byttet holder bare om ${inName} kommer tidligere${live.to || live.toHasHistory ? ` eller ${outName} går senere` : ""}.`;
 
   return (
-    <p className="text-[11px] leading-snug">
-      {liveWho} sanntid nå, så vi regner fra tidene Entur viser, ikke fra rutetiden, og tar med
-      hvor mye slike tider pleier å bomme: lite for T-banen, mer for buss, og mest for en buss som
-      allerede er sen.
-      {otherSide && <> {otherSide}</>}
-      {" "}{measured}
-      {why && <> {why}</>}
-    </p>
+    <div className="border-l-[6px] border-foreground bg-card pl-3 pr-3 py-2 flex flex-col gap-2 text-[12px] leading-snug">
+      <p className="font-semibold">Sanntid brukes for dette byttet</p>
+      <div className="grid grid-cols-[auto_1fr_1fr_auto] gap-x-3 gap-y-0.5 tabular-nums">
+        <span />
+        <span className="text-[11px] text-muted-foreground">{cap(inName)} inn</span>
+        <span className="text-[11px] text-muted-foreground">{cap(outName)} går</span>
+        <span className="text-[11px] text-muted-foreground text-right">Tid mellom</span>
+        <span className="text-muted-foreground">Rutetid</span>
+        <span>{formatTime(view.aimedArr)}</span>
+        <span>{formatTime(view.aimedDep)}</span>
+        <span className="text-right">{gapCell(view.aimedGap)}</span>
+        <span className="font-semibold">Entur nå</span>
+        <span className="font-semibold">{live.from ? formatTime(view.expArr) : noLiveCell}</span>
+        <span className="font-semibold">{live.to ? formatTime(view.expDep) : noLiveCell}</span>
+        <span className="text-right font-semibold">{gapCell(liveGap)}</span>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Du trenger {need > 0 ? `${minText(need)} min` : "ingen tid"}
+        {info.walkTime > 0 && <> ({minText(info.walkTime)} min gange{info.marginMin > 0 && <> + {info.marginMin} min margin</>})</>}
+        {info.walkTime <= 0 && info.marginMin > 0 && <> (margin)</>}
+        {info.marginMin === 0 && <> – T-bane til T-bane uten gange</>}.
+      </p>
+      {(errParts.length > 0 || otherSide) && (
+        <p>
+          {errParts.length > 0 && <>Skjermtidene bommer av og til: {errParts.join(", og ")}.{" "}</>}
+          {errNotes.length > 0 && <>{cap(errNotes.join("; "))}.{" "}</>}
+          {otherSide}
+        </p>
+      )}
+      <p>
+        <span className="inline-flex items-center gap-1.5 mr-1 font-semibold">
+          <span aria-hidden className="size-2 rounded-full bg-foreground" />
+          {pct} %
+        </span>
+        {how}
+        {why && <> {why}</>}
+      </p>
+      {noLive != null && (
+        <p className="text-muted-foreground">
+          Uten sanntid, bare etter rutetiden og de målte dagene, ville det vært {noLive} %.
+          {Math.abs(noLive - pct) >= 3 && <> Derfor kan prosenten avvike fra tabellen over målte dager.</>}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -2439,7 +2507,7 @@ function TransferAnalysisDialog({
               {probabilityBadge(info.probs.default)}
             </div>
             {info.model.basis === "live" ? (
-              <LiveTransferText info={info} />
+              <LiveTransferView info={info} />
             ) : info.model.basis === "reference" && info.model.reference ? (
               <p className="text-[11px] leading-snug">
                 {referenceSentence(info.model.reference)}{" "}
@@ -2557,6 +2625,16 @@ function TransferAnalysisDialog({
             </Button>
             {showData && (
               <>
+                <p className="text-[12px] font-semibold">
+                  Slik gikk byttet de siste ukene
+                  {info.model.basis === "live" && <span className="font-normal text-muted-foreground"> (etter rutetiden)</span>}
+                </p>
+                {info.model.basis === "live" && (
+                  <p className="text-[10px] text-muted-foreground leading-snug">
+                    Tabellen viser hvordan det gikk de dagene, ikke hva skjermen sier nå. Prosenten over
+                    regner med dagens tider, så den kan avvike fra andelen ✓ her.
+                  </p>
+                )}
                 <div className="max-h-56 overflow-y-auto rounded-md border border-border">
                   <table className="w-full text-xs">
                     <thead>
@@ -3591,14 +3669,11 @@ function TripCard({
       // som allerede inneholdt dagens forsinkelse.
       const liveA = isLive(legA);
       const liveB = isLive(legB);
-      const arrGrid = refA
-        ? referenceGrid(refA)
-        : anchoredGrid(legA, "end",
-          statA ? quantileGrid(statA.p50_arr ?? statA.p50_dep, statA.p80_arr ?? statA.p80_dep, statA.p95_arr ?? statA.p95_dep) : null);
-      const depGrid = refB
-        ? ZERO_GRID
-        : anchoredGrid(legB, "start",
-          statB ? quantileGrid(statB.p50_dep ?? statB.p50_arr, statB.p80_dep ?? statB.p80_arr, statB.p95_dep ?? statB.p95_arr) : null);
+      // Historisk forsinkelse mot rutetid ved byttestoppet (null = ingen data).
+      const histArr = statA ? quantileGrid(statA.p50_arr ?? statA.p50_dep, statA.p80_arr ?? statA.p80_dep, statA.p95_arr ?? statA.p95_dep) : null;
+      const histDep = statB ? quantileGrid(statB.p50_dep ?? statB.p50_arr, statB.p80_dep ?? statB.p80_arr, statB.p95_dep ?? statB.p95_arr) : null;
+      const arrGrid = refA ? referenceGrid(refA) : anchoredGrid(legA, "end", histArr);
+      const depGrid = refB ? ZERO_GRID : anchoredGrid(legB, "start", histDep);
       // Innstilt B (kildens regularitet) = du står igjen og tar neste.
       const margProb = (need: number) => {
         const p = transferProbFromMarginals(totalGap, need, arrGrid, depGrid);
@@ -3685,6 +3760,27 @@ function TripCard({
         return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
       };
       const estDefault = estimate(walkTime + marginNeed);
+      // Sanntidsvisningen i overgangsanalysen: rutetid mot Entur nå, hvor ofte
+      // skjermtiden bommer med mer enn 1 min (fra PROGNOSIS_ERROR), og hva
+      // tallet hadde vært uten sanntid (samme blanding som ellers, etter rutetiden).
+      let liveView: LiveView | undefined;
+      if ((liveA || liveB) && !reference) {
+        const aimedArr = legA.aimedEndTime ?? legA.expectedEndTime;
+        const aimedDep = legB.aimedStartTime ?? legB.expectedStartTime;
+        const aimedGap = (new Date(aimedDep).getTime() - new Date(aimedArr).getTime()) / 60000;
+        const share = (g: number[], f: (v: number) => boolean) => g.filter(f).length / g.length;
+        const need = walkTime + marginNeed;
+        const pMargHist = histArr ? transferProbFromMarginals(aimedGap, need, histArr, histDep) : null;
+        liveView = {
+          aimedArr, aimedDep, expArr: legA.expectedEndTime, expDep: legB.expectedStartTime,
+          aimedGap,
+          arrLateShare: liveA ? share(legErrorGrid(legA, "end"), (v) => v > 1) : null,
+          depEarlyShare: liveB ? share(legErrorGrid(legB, "start"), (v) => v < -1) : null,
+          modeA: legA.mode, modeB: legB.mode,
+          pNoLive: blendTransfer(
+            nJoint > 0 ? shrunkProb(ownTrack, poolTrack, need) : -1, nJoint, pMargHist).p,
+        };
+      }
       const combinedProbs: TransferProbs = {
         default: estDefault.p,
         user: estimate(walkTime + userMarginNeed).p,
@@ -3715,7 +3811,7 @@ function TripCard({
         },
         model: {
           basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + marginNeed), reference,
-          live: { from: liveA, to: liveB, toHasHistory: depGrid != null, gapShift, measuredDays: nJoint },
+          live: { from: liveA, to: liveB, toHasHistory: depGrid != null, gapShift, measuredDays: nJoint, view: liveView },
         },
       });
     }

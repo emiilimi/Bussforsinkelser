@@ -5,6 +5,30 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (4): egen sanntidsvisning i overgangsanalysen
+
+Emilie: «Vi må ha en egen visning som gjør det tydelig hva sanntid sier, når
+sanntid brukes» — ellers ser prosenten feil ut mot tabellen over målte dager.
+Når byttet regnes med sanntid (basis `live`), erstatter `LiveTransferView`
+(trip-planner.tsx) den gamle forklaringsteksten. Den er en venstrestrek-blokk
+med fire deler:
+1. En tabell som viser rutetiden og «Entur nå» for begge sider, med tiden mellom ankomst og avgang.
+   En side uten sanntid står som «ingen sanntid». Under står hva du trenger: gange + margin, eller «ingen tid» for T-bane til T-bane.
+2. Hvor ofte skjermen bommer med mer enn 1 min, regnet av `legErrorGrid`
+   (PROGNOSIS_ERROR) for dette legget. Eksempel: «linje 5 kommer mer enn 1 min senere
+   enn skjermen sier i 22 av 100 tilfeller (T-bane)». Tog og båt sier at de bruker
+   tallene for buss.
+3. Hvordan prosenten blir til. Vi bruker N målte bytter, flyttet med `gapShift`
+   (sagt i minutter når |skift| ≥ 0,5), pluss prognosefeilen. Til slutt kommer hvorfor tallet er under 100 %.
+4. «Uten sanntid … ville det vært X %» (`LiveView.pNoLive`). Den bruker samme blanding som
+   uten sanntid: målte dager + linjenes fordeling etter rutetiden.
+
+«Vis data»-tabellen har fått overskriften «Slik gikk byttet de siste ukene».
+Med sanntid står det i tillegg «(etter rutetiden)», og en setning forklarer at
+prosenten kan avvike fra andelen ✓. Sjekket lokalt: Vestli → Kolsås 5 → 3 i dag ga
+blokken med 99 % / uten sanntid 99 %, og samme reise i morgen gir ingen blokk og
+overskrift uten «(etter rutetiden)».
+
 ## Endringslogg — 2026-12-07 (3): T-bane → T-bane uten gange krever 0 min margin
 
 Emilie: «Dersom det ikke er gange, kan margin for å rekke byttet på T-bane være
