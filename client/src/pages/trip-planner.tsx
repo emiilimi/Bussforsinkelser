@@ -701,7 +701,7 @@ function LegTime({ expected, aimed, strong = false }: { expected: string; aimed?
  * avgangstid under, prikket strek fram til et flagg med ankomsttiden.
  * Gange vises bare når den tar minst 3 min.
  */
-function TripTimeline({ pattern }: { pattern: TripPattern }) {
+function TripTimeline({ pattern, est }: { pattern: TripPattern; est?: CardEstimates | null }) {
   const items = pattern.legs.filter((l) => l.mode !== "foot" || (l.duration ?? 0) >= 180);
   const firstTransit = pattern.legs.find((l) => l.mode !== "foot");
   const dash = "mt-[11px] border-t-2 border-dotted border-muted-foreground/40";
@@ -724,15 +724,16 @@ function TripTimeline({ pattern }: { pattern: TripPattern }) {
                 <ModeIcon mode={leg.mode} className="h-3.5 w-3.5" />
                 {leg.line?.publicCode || modeLabel(leg.mode)}
               </span>
-              <LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong={leg === firstTransit} />
+              <EstLegTime est={est?.start.get(pattern.legs.indexOf(leg))}
+                expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong={leg === firstTransit} />
             </span>
           )}
         </Fragment>
       ))}
       <span aria-hidden className={cn(dash, "flex-1 min-w-4 mx-1")} />
-      <span className="flex flex-col items-end gap-1 ml-auto">
+      <span className="flex flex-col items-end gap-1 ml-auto [&>span:last-child]:items-end">
         <span className="flex h-[22px] items-center"><Flag className="h-4 w-4" aria-label="Fremme" /></span>
-        <LegTime expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />
+        <EstLegTime est={est?.arrival} expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />
       </span>
     </div>
   );
@@ -979,6 +980,176 @@ function readRiskyPref(): boolean {
 }
 function writeRiskyPref(on: boolean) {
   try { localStorage.setItem(RISKY_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
+}
+
+/**
+ * «Vis estimert forsinkelse» på reisekortene i enkel visning (Emilie 7.12):
+ * tidene på kortet med historisk forsinkelse lagt på, på valgt nivå. Bruker
+ * bare tall kortet alt har (linjens samletall ved stoppet, per-avgang-tallene
+ * fra overgangsfilene og ankomstfordelingen) — ingen nye spørringer.
+ * Av som standard; både av/på og nivået huskes per nettleser.
+ */
+type EstimateLevel = "p50" | "p80" | "p95";
+const ESTIMATE_KEY = "sentur_vis_estimat";
+const ESTIMATE_LEVEL_KEY = "sentur_estimat_niva";
+const ESTIMATE_LEVELS: Record<EstimateLevel, { q: number; title: string; legend: string; sentence: string }> = {
+  p50: {
+    q: 0.5, title: "Halvparten av dagene", legend: "halvparten av dagene senere",
+    sentence: "Slik det pleier å gå: halvparten av dagene er det senere enn tiden vi viser.",
+  },
+  p80: {
+    q: 0.8, title: "4 av 5 dager", legend: "senest 4 av 5 dager",
+    sentence: "Litt forsiktig: bare 1 dag av 5 er det senere enn tiden vi viser.",
+  },
+  p95: {
+    q: 0.95, title: "19 av 20 dager", legend: "senest 19 av 20 dager",
+    sentence: "Nesten alltid: bare 1 dag av 20 er det senere. For avtaler du ikke kan komme for sent til.",
+  },
+};
+function readEstimatePref(): { on: boolean; level: EstimateLevel } {
+  try {
+    const lv = localStorage.getItem(ESTIMATE_LEVEL_KEY);
+    return {
+      on: localStorage.getItem(ESTIMATE_KEY) === "1",
+      level: lv === "p80" || lv === "p95" ? lv : "p50",
+    };
+  } catch { return { on: false, level: "p50" }; }
+}
+
+/** Forsinkelsen (min) på nivået, fylt ut som i quantileGrid når noe mangler. */
+function pctAt(
+  p50: number | null | undefined, p80: number | null | undefined, p95: number | null | undefined,
+  level: EstimateLevel,
+): number | null {
+  const vals = [p50, p80, p95].filter((v): v is number => v != null && Number.isFinite(v));
+  if (vals.length === 0) return null;
+  const a = p50 ?? vals[0];
+  const b = Math.max(p80 ?? p95 ?? a, a);
+  const c = Math.max(p95 ?? b, b);
+  return level === "p50" ? a : level === "p80" ? b : c;
+}
+
+/** Én tid på kortet når «Vis estimert forsinkelse» er på. */
+type EstTime =
+  | { kind: "est"; iso: string } // rutetid + historisk forsinkelse på nivået
+  | { kind: "live"; iso: string } // Enturs sanntidsprognose — ingen historikk oppå
+  | { kind: "none" } // ingen målinger: rutetiden vises
+  | { kind: "pending" }; // tallene er ikke lastet ennå
+type CardEstimates = {
+  start: Map<number, EstTime>;
+  end: Map<number, EstTime>;
+  arrival: EstTime;
+  /** Linjer uten målinger / med sanntid — nevnes under tidslinjen. */
+  noData: string[];
+  /** Av dem: ankomsten anslått ut fra lignende linjer. */
+  byType: string[];
+  live: string[];
+  /** Ankomsten kan ikke anslås (ukjent bytte uten reserve). */
+  arrivalUnknown: boolean;
+  /** Siste legg har sanntid: ankomst-anslaget er prognosen + feilmarginen
+   *  (og byttene), ikke historikk. */
+  arrivalLive: boolean;
+};
+
+/**
+ * Tid på kortet: med estimat «~11:50» og rutetiden lite under, med sanntid
+ * Enturs tid og «sanntid», uten målinger rutetiden og «rutetid».
+ */
+function EstLegTime({ est, expected, aimed, strong = false }: {
+  est?: EstTime; expected: string; aimed?: string; strong?: boolean;
+}) {
+  if (!est || est.kind === "pending") return <LegTime expected={expected} aimed={aimed} strong={strong} />;
+  const note = "font-sans text-[10px] leading-tight text-muted-foreground";
+  if (est.kind === "none" || est.kind === "live") {
+    return (
+      <span className="flex flex-col items-start">
+        <LegTime expected={expected} aimed={aimed} strong={strong} />
+        <span className={note}>{est.kind === "live" ? "sanntid" : "rutetid"}</span>
+      </span>
+    );
+  }
+  const sched = formatTime(aimed ?? expected);
+  const shown = formatTime(est.iso);
+  return (
+    <span className="flex flex-col items-start" data-est-time={shown}>
+      <span className={cn("font-mono leading-tight tabular-nums whitespace-nowrap", strong ? "text-[15px] font-bold" : "text-[13px]")}
+        aria-label={`anslått ${shown}`}>
+        <span className="font-sans font-normal">~</span>{shown}
+      </span>
+      {shown !== sched && (
+        <span className="font-mono text-[11px] leading-tight text-muted-foreground" aria-label={`rutetid ${sched}`}>
+          {sched}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Valget over kortlista: av/på + info-ikon med nivåene i vanlige ord.
+ * Et nivå valgt i boblen slår også valget på (synlig svar med en gang).
+ */
+function EstimateToggle({ on, level, onChange }: {
+  on: boolean; level: EstimateLevel; onChange: (on: boolean, level: EstimateLevel) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => onChange(!on, level)}
+        className="inline-flex items-center gap-2 font-medium"
+      >
+        <span aria-hidden className={cn(
+          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-foreground transition-colors",
+          on ? "bg-foreground" : "bg-background",
+        )}>
+          <span className={cn("block size-3 rounded-full transition-transform",
+            on ? "translate-x-[18px] bg-background" : "translate-x-[2px] bg-foreground")} />
+        </span>
+        Vis estimert forsinkelse
+      </button>
+      <TapTip
+        align="start"
+        className="w-72 max-w-[calc(100vw-2rem)]"
+        content={
+          <div className="space-y-2" role="group" aria-label="Hvor forsiktig skal tidene være?">
+            <p className="text-[13px] font-semibold">Hvor forsiktig skal tidene være?</p>
+            {(Object.keys(ESTIMATE_LEVELS) as EstimateLevel[]).map((k) => {
+              const L = ESTIMATE_LEVELS[k];
+              const sel = on && level === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={sel}
+                  onClick={() => onChange(true, k)}
+                  className={cn("block w-full rounded border px-2 py-1.5 text-left",
+                    sel ? "border-foreground bg-foreground text-background" : "border-border hover:bg-muted")}
+                >
+                  <span className="block text-[13px] font-semibold">{L.title}</span>
+                  <span className={cn("block", sel ? "opacity-90" : "text-muted-foreground")}>{L.sentence}</span>
+                </button>
+              );
+            })}
+            <p className="text-muted-foreground">
+              Tidene bygger på hvordan de samme avgangene har gått de siste ukene. Har et legg sanntid,
+              viser vi Enturs sanntid i stedet.
+            </p>
+          </div>
+        }
+      >
+        <button type="button" aria-label="Velg hvor forsiktig tidene skal være"
+          className="inline-flex items-center text-muted-foreground hover:text-foreground">
+          <Info className="h-4 w-4" />
+        </button>
+      </TapTip>
+      {on && (
+        <span className="text-[13px] text-muted-foreground">~ {ESTIMATE_LEVELS[level].legend}</span>
+      )}
+    </div>
+  );
 }
 /** Tall- og av/på-innstillinger (Innstillinger-panelet), med standardverdi
  *  når nettleseren ikke husker noe eller nekter lagring. */
@@ -3486,6 +3657,7 @@ function TripCard({
   planB: planBInfo,
   risky = false,
   twin,
+  estimate = null,
 }: {
   pattern: TripPattern;
   index: number;
@@ -3526,6 +3698,8 @@ function TripCard({
   risky?: boolean;
   /** Samme tog finnes med andre byttesteder (de kortene er slått sammen hit). */
   twin?: TwinInfo;
+  /** Enkel visning: «Vis estimert forsinkelse» på dette nivået (null = av). */
+  estimate?: EstimateLevel | null;
 }) {
   // Hvilket legg som viser "andre avganger"-panelet
   const [altOpenLeg, setAltOpenLeg] = useState<number | null>(null);
@@ -4058,6 +4232,101 @@ function TripCard({
     };
   }, [pattern, duckStats, legTimes, transferAnalysis, gapMap, planBInfo, deadlineMs, certainty, legTimesLocal]);
 
+  // «Vis estimert forsinkelse» (enkel visning): tidene på kortet med forsinkelse
+  // på valgt nivå. Bare tall kortet alt har: duckStats (alle kort fra start),
+  // legTimes (per avgang, bare når overgangsfilene dekker alle kortene — som
+  // poengsummen) og ankomstfordelingen over. Sanntid: Enturs tid, ingen
+  // historikk oppå (lib/live-model).
+  const cardEst = useMemo<CardEstimates | null>(() => {
+    if (!estimate) return null;
+    const q = ESTIMATE_LEVELS[estimate].q;
+    const start = new Map<number, EstTime>();
+    const end = new Map<number, EstTime>();
+    const noData: string[] = [];
+    const byType: string[] = [];
+    const live: string[] = [];
+    const firstTransitIdx = pattern.legs.findIndex((l) => l.mode !== "foot");
+    let lastTransitIdx = -1;
+    pattern.legs.forEach((leg, i) => {
+      if (leg.mode === "foot") return;
+      lastTransitIdx = i;
+      const name = simpleLegName(leg);
+      if (isLive(leg)) {
+        start.set(i, { kind: "live", iso: leg.expectedStartTime });
+        end.set(i, { kind: "live", iso: leg.expectedEndTime });
+        if (!live.includes(name)) live.push(name);
+        return;
+      }
+      if (!duckStats) {
+        start.set(i, { kind: "pending" });
+        end.set(i, { kind: "pending" });
+        return;
+      }
+      const ref = referenceFor(leg.line?.id);
+      const side = (s: "start" | "end"): EstTime => {
+        let hist: number | null = null;
+        if (ref) {
+          // Bybanen: operatørens tall (ankomst), avgang etter rutetid.
+          const g = referenceGrid(ref);
+          hist = s === "start" ? 0 : g[Math.min(g.length - 1, Math.round(q * g.length - 0.5))];
+        } else if (leg.line?.id && MODES_WITH_DELAY_DATA.has(leg.mode)) {
+          const quay = s === "start" ? leg.fromPlace.quay?.id : leg.toPlace.quay?.id;
+          const st = quay ? duckStats.get(`${quay}|${leg.line.id}`) : undefined;
+          const per = s === "start"
+            ? (i === firstTransitIdx ? legTimes?.get("dep") : undefined)
+            : legTimes?.get(`arr_${i}`);
+          hist = s === "start"
+            ? pctAt(per?.p50 ?? st?.p50_dep ?? st?.p50_arr, per?.p80 ?? st?.p80_dep ?? st?.p80_arr, st?.p95_dep ?? st?.p95_arr, estimate)
+            : pctAt(per?.p50 ?? st?.p50_arr ?? st?.p50_dep, per?.p80 ?? st?.p80_arr ?? st?.p80_dep, st?.p95_arr ?? st?.p95_dep, estimate);
+        }
+        // Ingen egne målinger: ankomsten anslås ut fra linjer av samme type og
+        // lengde, som i poengsummen (lib/type-delay, M1). Avgangen: rutetid.
+        if (hist == null && !ref && s === "end") {
+          const g = typeDelayGrid(leg);
+          if (g) {
+            hist = g[Math.min(g.length - 1, Math.round(q * g.length - 0.5))];
+            if (!byType.includes(name)) byType.push(name);
+          }
+        }
+        const shift = anchoredMinutes(leg, s, hist);
+        if (shift == null) return { kind: "none" };
+        return { kind: "est", iso: addMinutesToIso(s === "start" ? leg.expectedStartTime : leg.expectedEndTime, shift) };
+      };
+      const a = side("start");
+      const b = side("end");
+      start.set(i, a);
+      end.set(i, b);
+      if (a.kind === "none" && (b.kind === "none" || byType.includes(name)) && !noData.includes(name)) noData.push(name);
+    });
+    // Ankomsten: samme fordeling som poengsummen (byttene og plan B regnet
+    // med), lest av på nivået. P95 bruker den forsiktige varianten, som
+    // «Fremme innen … 19 av 20 dager».
+    // Bare gange: ankomsten er kjent — vises uten merknad.
+    let arrival: EstTime = { kind: "pending" };
+    let arrivalUnknown = false;
+    let arrivalLive = false;
+    if (lastTransitIdx >= 0) {
+      const lastLeg = pattern.legs[lastTransitIdx];
+      const lastLive = isLive(lastLeg);
+      arrivalLive = lastLive;
+      const m = estimate === "p50" ? estimatedTimes.medianMin
+        : estimate === "p80" ? estimatedTimes.p80Min : estimatedTimes.p95Min;
+      if (!duckStats || estimatedTimes.p80Pending) {
+        arrival = lastLive ? { kind: "live", iso: pattern.expectedEndTime } : { kind: "pending" };
+      } else if (m == null || (estimatedTimes.noData && estimatedTimes.byType.length === 0)) {
+        arrival = lastLive ? { kind: "live", iso: pattern.expectedEndTime } : { kind: "none" };
+        arrivalUnknown = m == null && transferAnalysis.hasTransfers;
+      } else {
+        const iso = addMinutesToIso(pattern.expectedEndTime, m);
+        // Sanntid inn til målet og ingen bytte som kan ryke: Enturs tid.
+        arrival = lastLive && (!transferAnalysis.hasTransfers || formatTime(iso) === formatTime(pattern.expectedEndTime))
+          ? { kind: "live", iso: pattern.expectedEndTime }
+          : { kind: "est", iso };
+      }
+    }
+    return { start, end, arrival, noData, byType, live, arrivalUnknown, arrivalLive };
+  }, [estimate, pattern, duckStats, legTimes, estimatedTimes, transferAnalysis.hasTransfers]);
+
   // Rapporter ankomsten til lista. Forslag uten forsinkelsesdata (p80Min
   // null, ikke pending) teller som «ukjent» — de kan ikke kåres til tryggest,
   // men vises alltid.
@@ -4172,7 +4441,41 @@ function TripCard({
                 </span>
                 <span className="shrink-0 text-muted-foreground">{formatDuration(pattern.duration)}</span>
               </div>
-              <TripTimeline pattern={pattern} />
+              <TripTimeline pattern={pattern} est={cardEst} />
+              {cardEst && !isWalkOnlyPattern(pattern) && (() => {
+                // Synlig svar på valget for hvert kort, også når tallene mangler.
+                const anyPending = cardEst.arrival.kind === "pending"
+                  || Array.from(cardEst.start.values()).some((e) => e.kind === "pending");
+                // Historikk på minst én tid (ankomsten teller bare når siste
+                // legg ikke har sanntid — da er den prognosen + feilmarginen).
+                const anyEst = (cardEst.arrival.kind === "est" && !cardEst.arrivalLive)
+                  || Array.from(cardEst.start.values()).concat(Array.from(cardEst.end.values())).some((e) => e.kind === "est");
+                const parts: React.ReactNode[] = [];
+                if (anyPending) {
+                  parts.push(<span key="p" className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Henter forsinkelsen …</span>);
+                } else if (anyEst) {
+                  parts.push(<span key="e">~ anslått: {ESTIMATE_LEVELS[estimate!].legend}</span>);
+                }
+                if (!anyPending && cardEst.arrival.kind === "est" && cardEst.arrivalLive) {
+                  parts.push(<span key="a">~ ankomst: sanntid med margin for {transferAnalysis.hasTransfers ? "byttet og " : ""}prognosen</span>);
+                }
+                if (cardEst.live.length > 0) parts.push(<span key="l">Sanntid: {cardEst.live.join(", ")}</span>);
+                if (!anyPending && cardEst.noData.length > 0) {
+                  const plain = cardEst.noData.filter((x) => !cardEst.byType.includes(x));
+                  const typed = cardEst.noData.filter((x) => cardEst.byType.includes(x));
+                  if (plain.length > 0) parts.push(<span key="n">Ingen målinger for {plain.join(", ")} – rutetid</span>);
+                  if (typed.length > 0) {
+                    parts.push(<span key="t">Ingen målinger for {typed.join(", ")} – ankomst anslått ut fra lignende linjer</span>);
+                  }
+                }
+                if (!anyPending && cardEst.arrivalUnknown) parts.push(<span key="u">Ankomst: mangler data om byttet</span>);
+                if (!anyPending && parts.length === 0) parts.push(<span key="z">Ingen målinger – rutetid</span>);
+                return (
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" data-est-legend>
+                    {parts}
+                  </div>
+                );
+              })()}
               <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-[13px]">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                   {isWalkOnlyPattern(pattern) ? (
@@ -4558,7 +4861,7 @@ function TripCard({
                   <div key={legIdx}>
                     {legIdx === 0 && (
                       <TLRow
-                        time={<LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
+                        time={<EstLegTime est={cardEst?.start.get(legIdx)} expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
                         below="dotted"
                         dot="stop"
                       >
@@ -4590,7 +4893,7 @@ function TripCard({
                     </TLRow>
                     {isLastLeg && (
                       <TLRow
-                        time={<LegTime expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />}
+                        time={<EstLegTime est={cardEst?.arrival} expected={pattern.expectedEndTime} aimed={pattern.aimedEndTime} strong />}
                         above="dotted"
                         dot="flag"
                       >
@@ -4616,7 +4919,7 @@ function TripCard({
               return (
                 <div key={legIdx}>
                   <TLRow
-                    time={<LegTime expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
+                    time={<EstLegTime est={cardEst?.start.get(legIdx)} expected={leg.expectedStartTime} aimed={leg.aimedStartTime} strong />}
                     above={legIdx === 0 ? null : "dotted"}
                     below="solid"
                     dot="stop"
@@ -4711,7 +5014,7 @@ function TripCard({
                       </TLRow>
                     ))}
                   <TLRow
-                    time={<LegTime expected={leg.expectedEndTime} aimed={leg.aimedEndTime} strong={isLastLeg} />}
+                    time={<EstLegTime est={isLastLeg ? cardEst?.arrival : cardEst?.end.get(legIdx)} expected={leg.expectedEndTime} aimed={leg.aimedEndTime} strong={isLastLeg} />}
                     above="solid"
                     below={isLastLeg ? null : "dotted"}
                     dot={isLastLeg ? "flag" : "stop"}
@@ -5122,6 +5425,13 @@ export default function TripPlanner() {
   const [certainty, setCertainty] = useState<Certainty>("normal");
   const [risky, setRiskyState] = useState(readRiskyPref);
   const setRisky = (on: boolean) => { setRiskyState(on); writeRiskyPref(on); };
+  // «Vis estimert forsinkelse» på kortene (enkel visning) — huskes per nettleser.
+  const [estimatePref, setEstimatePrefState] = useState(readEstimatePref);
+  const setEstimatePref = (on: boolean, level: EstimateLevel) => {
+    setEstimatePrefState({ on, level });
+    writePref(ESTIMATE_KEY, on ? "1" : "0");
+    writePref(ESTIMATE_LEVEL_KEY, level);
+  };
   const [showAllSimple, setShowAllSimple] = useState(false);
   const [showMethod, setShowMethod] = useState(false);
   // «Når må jeg gå?»: ved ankomst-søk (arriveBy) er fristen søketidspunktet.
@@ -6531,6 +6841,9 @@ export default function TripPlanner() {
         {/* Results */}
         {tripPatterns.length > 0 && (
           <div className="space-y-4">
+            {simple && (
+              <EstimateToggle on={estimatePref.on} level={estimatePref.level} onChange={setEstimatePref} />
+            )}
             {simple ? (() => {
               const ans = simpleAnswer;
               const how = certainty === "high" ? "nesten alltid" : "fire av fem dager";
@@ -6716,6 +7029,7 @@ export default function TripPlanner() {
                 planB={planB.get(pk)}
                 risky={risky}
                 twin={twinInfo.get(pk)}
+                estimate={simple && estimatePref.on ? estimatePref.level : null}
               />
               </div>
               );

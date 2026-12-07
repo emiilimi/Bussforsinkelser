@@ -5,6 +5,44 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07 (5): «Vis estimert forsinkelse» på reisekortene (`feat/estimert-forsinkelse`)
+
+Emilie: en knapp som legger P50-forsinkelsen på tidene på reisekortet, og et
+lite info-ikon for å velge P80/P95. Gjelder bare enkel visning («Vis alle tall»
+har sin egen P50/P80/P95-avkryssing, urørt).
+
+- **Bryter over kortlista** (`EstimateToggle`): «Vis estimert forsinkelse».
+  Info-ikonet (TapTip) åpner tre valg i vanlige ord: «Halvparten av dagene»,
+  «4 av 5 dager», «19 av 20 dager», med én setning hver. Velger du et nivå,
+  slås bryteren på. Av/på og nivå huskes per nettleser (`sentur_vis_estimat`,
+  `sentur_estimat_niva`). Av som standard.
+- **Tidene** (`EstLegTime`): «~11:50» med rutetiden lite under når de er
+  ulike, både i den vannrette tidslinjen (under hver linjebrikke + flagget) og
+  i den loddrette i det utvidede kortet. Legg med **sanntid**: Enturs tid og
+  «sanntid» under, ingen historikk oppå (`lib/live-model`). Legg **uten
+  målinger**: rutetiden og «rutetid» under.
+- **Linje under tidslinjen** på hvert kort sier hva tidene er: «~ anslått:
+  senest 4 av 5 dager», «Sanntid: T-bane 5, T-bane 3», «Ingen målinger for
+  ekspressbuss VY170 – ankomst anslått ut fra lignende linjer», «Ankomst:
+  mangler data om byttet», og «Henter forsinkelsen …» mens tallene kommer.
+  Bryteren gir altså synlig svar på hvert kort, også når data mangler.
+- **Tallene** (ingen nye spørringer): avgang og ankomst per legg fra
+  `duckStats` (linjens P50/P80/P95 ved stoppet) med per-avgang-P50/P80 fra
+  overgangsfilene (`legTimes`) når de dekker alle kortene, som poengsummen.
+  **Ankomsten ved flagget** er ankomstfordelingen kortet alt regner ut
+  (`medianMin`/`p80Min`/`p95Min`, byttene og plan B regnet med; P95 den
+  forsiktige varianten) — samme tall som «Fremme innen … på 4 av 5 dager».
+  Med sanntid inn til målet er det prognosen + prognosefeilen (og byttet),
+  og linja sier «ankomst: sanntid med margin for byttet og prognosen».
+  Målt i nettleseren: av/på ga 0 nye nettverkskall (139 før og etter); dataene
+  kom fra `transfer/*.json`, ingen parquet-filer.
+- Valgregelen, anbefalingen og «N av 10 i rute» er uendret.
+
+Testet med ekte klikk (375 px og desktop): Kringsjå → Skullerud fremme 11:55
+8.12 (P50: ~11:04 / ~11:25 / ~11:47; P80: ~11:50 = «Fremme innen 11:50»),
+samme strekning nå med sanntid, og Oslo bussterminal → Gol (VY170 uten
+målinger).
+
 ## Endringslogg — 2026-12-07 (4): egen sanntidsvisning i overgangsanalysen
 
 Emilie: «Vi må ha en egen visning som gjør det tydelig hva sanntid sier, når
