@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import { useState, useEffect, useRef, useMemo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, Fragment } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
   Navigation, Search, Clock, ArrowRight, AlertTriangle, CheckCircle,
@@ -747,7 +747,7 @@ function TLRow({
   const seg = (st: RailStyle) =>
     st === "solid" ? "w-[3px] bg-foreground" : "w-0 border-l-2 border-dotted border-muted-foreground/50";
   return (
-    <div className="flex gap-2">
+    <div className="flex gap-2" data-tl-dot={dot ?? undefined}>
       <div className="w-12 shrink-0">{time}</div>
       <div className="relative w-4 shrink-0" aria-hidden>
         {above && <span className={cn("absolute left-1/2 top-0 h-[10px] -translate-x-1/2", seg(above))} />}
@@ -2662,24 +2662,10 @@ function PlanNodeDetails({
   );
 }
 
-function TransferFallbacks({
-  pattern,
-  legAIdx,
-  missProb,
-  duckStats,
-  destination,
-  selectedModes,
-  walkSpeedKmh,
-  transferMarginMin,
-  duckReady,
-  duckQuery,
-  statsWindow,
-  simple = false,
-}: {
+/** Det plan B trenger å vite om byttet du kan miste (samme for knappen og grenen). */
+type PlanBProps = {
   pattern: TripPattern;
   legAIdx: number;
-  /** Enkel visning: plan B bak en knapp, vist som linjebrikker (2026-12-02). */
-  simple?: boolean;
   missProb: number; // P(miste overgangen), 0–1
   duckStats?: Map<string, DuckDelayRow>;
   destination: Record<string, unknown>;
@@ -2689,7 +2675,21 @@ function TransferFallbacks({
   duckReady: boolean;
   duckQuery: DuckQueryFn;
   statsWindow: ResolvedStatsWindow;
-}) {
+};
+
+/** «ca. 3 av 10 dager» — samme ord som ellers i enkel visning, ikke prosent. */
+const oftenDays = (p: number) =>
+  p >= 0.95 ? "nesten alltid" : p < 0.1 ? "sjelden" : `ca. ${Math.round(p * 10)} av 10 dager`;
+
+/**
+ * Plan B-kjeden for byttet etter legg `legAIdx`. Knappen (TransferFallbacks)
+ * og grenen i tidslinjen (PlanBBranch) kaller denne med de samme verdiene og
+ * deler derfor React Query-svaret — ingen ekstra Entur-kall.
+ */
+function usePlanBChain({
+  pattern, legAIdx, missProb, duckStats, destination, selectedModes,
+  walkSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
+}: PlanBProps) {
   const legA = pattern.legs[legAIdx];
 
   // Neste transit-legg (= det du kan miste) + gangtid dit
@@ -2706,8 +2706,6 @@ function TransferFallbacks({
     return { legB: null as TripLeg | null, walkMin: walkSec / 60 };
   }, [pattern, legAIdx]);
 
-  // Realistisk tidspunkt du står klar på overgangsstoppet hvis du mister bussen:
-  // planlagt ankomst + P80-ankomstforsinkelse (fallback 5 min) + gangtid.
   const p80ArrDelay = useMemo(() => {
     const quay = legA.toPlace.quay?.id;
     const line = legA.line?.id;
@@ -2715,14 +2713,13 @@ function TransferFallbacks({
     return duckStats?.get(`${quay}|${line}`)?.p80_arr ?? null;
   }, [legA, duckStats]);
 
-  // Fra expected: med sanntid er dagens forsinkelse alt med, og bare prognosefeilen legges til.
   const delayAssumptionMin = Math.max(anchoredMinutes(legA, "end", p80ArrDelay ?? 5, 0.8) ?? 0, 0);
   const missArrivalIso = useMemo(
     () => addMinutesToIso(legA.expectedEndTime, delayAssumptionMin + walkMin),
     [legA.expectedEndTime, delayAssumptionMin, walkMin],
   );
 
-  const { data: steps, isLoading, isError } = useFallbackChain({
+  const q = useFallbackChain({
     enabled: !!legB,
     transferQuayId: legB?.fromPlace.quay?.id ?? null,
     destination,
@@ -2740,26 +2737,416 @@ function TransferFallbacks({
     statsWindow,
   });
 
+  // Tre-struktur: kjeden av planer (B → C → D ...), med rene alternativer
+  // (altOnly, f.eks. buss når gange er raskest) hektet på planen de følger.
+  const chain: Array<{ step: FallbackStep; alts: FallbackStep[] }> = [];
+  for (const s of q.data ?? []) {
+    if (s.altOnly && chain.length > 0) chain[chain.length - 1].alts.push(s);
+    else if (!s.altOnly) chain.push({ step: s, alts: [] });
+  }
+  // «Leter» også mens et feilet søk prøves på nytt (ellers sto feilen til svaret kom).
+  return {
+    legA, legB, chain,
+    isLoading: q.isFetching && !q.data,
+    isError: q.isError && !q.isFetching,
+    refetch: q.refetch,
+  };
+}
+
+/** Hvordan plan B er funnet — bak et info-ikon (Emilie 2.12: for mye tekst). */
+function PlanBSearchedFrom({ legA, legB }: { legA: TripLeg; legB: TripLeg }) {
+  return (
+    <InfoTip ariaLabel="Hvordan plan B er funnet">
+      Søkt fra {formatStopName(legA.toPlace.quay?.name ?? legA.toPlace.name ?? "")}, der {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} stopper,
+      kl. {formatTime(legA.expectedEndTime)}: det som er fremme først av å bli sittende, en senere avgang, et annet bytte eller å gå.
+      Avganger før {formatTime(legB.expectedStartTime)} er ikke med – dem har du mistet.
+    </InfoTip>
+  );
+}
+
+/** Minutter gange i et reiseforslag. */
+function walkMinutesOf(p: TripPattern): number {
+  return Math.round(p.legs.reduce((a, l) => a + (l.mode === "foot" ? l.duration ?? 0 : 0), 0) / 60);
+}
+
+/**
+ * Plan C og «Eller vent på»-alternativene i enkel visning: linjebrikker med
+ * tider (samme stil som reisekortene) og ÉN kort linje om hvor mye senere og
+ * byttets risiko. (Plan B selv tegnes som gren i tidslinjen.)
+ */
+function SimplePlanSummary({ step, origArrMs, lead }: { step: FallbackStep; origArrMs: number; lead?: React.ReactNode }) {
+  const deltaMin = Math.round((new Date(step.pattern.expectedEndTime).getTime() - origArrMs) / 60000);
+  const walkMinutes = walkMinutesOf(step.pattern);
+  // Bli sittende: si det i ord — brikken alene så ut som en ny avgang.
+  const stayLeg = step.stayOn ? step.pattern.legs[0] : null;
+  const stayNext = stayLeg ? step.pattern.legs.slice(1).find((l) => l.mode !== "foot") : undefined;
+  const stayText = stayLeg
+    ? `Bli sittende på ${simpleLegName(stayLeg)} til ${formatStopName(stayLeg.toPlace.name ?? "")}` +
+      (stayNext
+        ? `, bytt til ${simpleLegName(stayNext)}`
+        : walkMinutes > 0 ? ` og gå derfra (${walkMinutes} min)` : "")
+    : null;
+  return (
+    <div className="space-y-1.5">
+      {lead && <div className="text-xs text-muted-foreground">{lead}</div>}
+      {stayText && <div className="text-[13px] font-semibold leading-snug">{stayText}</div>}
+      <TripTimeline pattern={step.pattern} />
+      <div className="text-xs text-muted-foreground">
+        {step.isWalk
+          ? `Gå ${walkMinutes} min fra ${formatStopName(step.pattern.legs[0]?.fromPlace.name ?? "")}`
+          : stayLeg
+            ? `Du er på ${simpleLegName(stayLeg)} allerede`
+            : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
+        {deltaMin > 0 && ` · ${deltaMin} min senere`}
+        {!step.isWalk && step.makeProb < 1 && ` · byttet rekker du ${oftenDays(step.makeProb)}`}
+      </div>
+    </div>
+  );
+}
+
+/** Kortform til den smale grenen: «3 av 10 dager». */
+const oftenShort = (p: number) => oftenDays(p).replace(/^ca\. /, "");
+
+/** Plan A-tidslinjens strek (TLRow): tidskolonne 48 + mellomrom 8 + halv strek 8. */
+const RAIL_A_X = 64;
+/** Høyden på knekken der plan B bøyer av fra plan A. */
+const BRANCH_FORK_H = 40;
+/** Én tekstlinje i grenen (text-xs / 16 px linjehøyde). */
+const BRANCH_LINE_H = 16;
+/** Plan B slutter minst så mye lavere enn plan A når den er senere fremme … */
+const BRANCH_MIN_EXTRA = 28;
+/** … og høyst så mye (lange ventetider skal ikke gi en meterlang strek). */
+const BRANCH_MAX_EXTRA = 280;
+
+type BranchNode = {
+  key: string;
+  /** Ønsket midtpunkt (px fra toppen av grenen) ut fra klokkeslettet. */
+  want: number;
+  lines: number;
+  dot: "start" | "stop" | "flag";
+  /** Streken OVER noden: hel = du sitter på, prikket = venting eller gange. */
+  above: "solid" | "dotted";
+
+  body: React.ReactNode;
+};
+
+/**
+ * Plan B som en GREN i den loddrette tidslinjen (Emilie 2026-12-07): grenen
+ * bøyer av fra plan A ved byttet du kan miste, går nedover ved siden av resten
+ * av plan A og slutter lavere enn plan A — like mye lavere som den er senere
+ * fremme, på samme tidsskala som plan A (plan A sin høyde fra byttet til
+ * flagget delt på minuttene). `children` er resten av plan A (leggene etter
+ * byttet); de står i venstre kolonne, grenen i høyre.
+ *
+ * Tidsskalaen er plan A sin, målt: radene i plan A har naturlig høyde, så
+ * px/min = (høyden fra byttet til plan A-flagget) / (minuttene mellom).
+ * Nodene i grenen plasseres etter klokkeslett, men aldri tettere enn tekstene
+ * tåler (da skyves resten nedover).
+ */
+function PlanBBranch({ children, ...props }: PlanBProps & { children: React.ReactNode }) {
+  const { legA, legB, chain, isLoading } = usePlanBChain(props);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLDivElement>(null);
+  const [geo, setGeo] = useState<{ yA: number; bx: number } | null>(null);
+
+  const show = !!legB && props.missProb >= FALLBACK_PROB_FLOOR && (isLoading || chain.length > 0);
+
+  useLayoutEffect(() => {
+    if (!show) return;
+    const measure = () => {
+      const left = leftRef.current;
+      const col = colRef.current;
+      if (!left || !col) return;
+      const lr = left.getBoundingClientRect();
+      const flags = left.querySelectorAll<HTMLElement>('[data-tl-dot="flag"]');
+      const flag = flags[flags.length - 1];
+      // TLRow: flagget står 2 px ned og er 16 px høyt → midten 10 px ned i raden.
+      const yA = flag ? flag.getBoundingClientRect().top - lr.top + 10 : lr.height;
+      const bx = col.offsetLeft + 8;
+      setGeo((g) => (g && Math.abs(g.yA - yA) < 0.5 && Math.abs(g.bx - bx) < 0.5 ? g : { yA, bx }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (leftRef.current) ro.observe(leftRef.current);
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    return () => ro.disconnect();
+  }, [show]);
+
+  if (!show || !legB) return <>{children}</>;
+
+  const step = chain[0]?.step ?? null;
+  const t0 = Date.parse(legA.expectedEndTime);
+  const tA = Date.parse(props.pattern.expectedEndTime);
+  const yA = geo?.yA ?? 160;
+  // Plan A sin egen skala, uten tak: med tak havnet en plan B som er fremme
+  // SAMTIDIG som plan A langt over plan A-flagget (lang rest = mange px/min).
+  const pxPerMin = yA / Math.max(1, (tA - t0) / 60000);
+  const yOf = (iso: string) => Math.max(0, (Date.parse(iso) - t0) / 60000) * pxPerMin;
+  const at = (iso: string) => formatTime(iso);
+
+  const chip = (leg: TripLeg) => (
+    <span className="inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-[3px] bg-foreground px-1 text-[12px] font-bold leading-none text-background">
+      <ModeIcon mode={leg.mode} className="h-3 w-3" />
+      {leg.line?.publicCode || modeLabel(leg.mode)}
+    </span>
+  );
+  const line = (content: React.ReactNode, cls?: string) => (
+    <div className={cn("flex h-4 items-center gap-1 overflow-hidden whitespace-nowrap text-xs leading-4", cls)}>{content}</div>
+  );
+
+  const nodes: BranchNode[] = [{
+    key: "start",
+    want: 8,
+    lines: 2,
+    dot: "start",
+    above: "solid",
+    body: (
+      <>
+        {line(<span className="truncate font-semibold text-amber-800 dark:text-amber-300">Mister du byttet</span>)}
+        {line(
+          <>
+            <span className="truncate text-muted-foreground">{oftenShort(props.missProb)}</span>
+            <PlanBSearchedFrom legA={legA} legB={legB} />
+          </>,
+          "overflow-visible",
+        )}
+      </>
+    ),
+  }];
+
+  if (!step) {
+    nodes.push({
+      key: "loading",
+        want: 8 + 3 * BRANCH_LINE_H,
+      lines: 1,
+      dot: "stop",
+      above: "dotted",
+      body: line(<span className="truncate text-muted-foreground">Finner plan B …</span>),
+    });
+  } else {
+    const legs = step.pattern.legs;
+    if (step.isWalk) {
+      nodes.push({
+        key: "walk",
+        want: yOf(legs[0]?.expectedStartTime ?? legA.expectedEndTime),
+        lines: 2,
+        dot: "stop",
+        above: "dotted",
+        body: (
+          <>
+            {line(<><Footprints className="h-3.5 w-3.5 shrink-0" /><span className="truncate font-semibold">Gå {walkMinutesOf(step.pattern)} min</span></>)}
+            {line(<span className="truncate text-muted-foreground">fra {formatStopName(legs[0]?.fromPlace.name ?? "")}</span>)}
+          </>
+        ),
+      });
+    } else {
+      legs.forEach((leg, i) => {
+        if (leg.mode === "foot") return;
+        const first = !legs.slice(0, i).some((l) => l.mode !== "foot");
+        const stay = first && step.stayOn;
+        nodes.push({
+          key: `dep-${i}`,
+          want: yOf(leg.expectedStartTime),
+          lines: 2,
+          dot: "stop",
+          // Før første avgang venter (eller går) du; mellom to avganger sitter du på.
+          above: stay || !first ? "solid" : "dotted",
+          body: (
+            <>
+              {line(<>
+                <span className="font-mono text-[13px] font-bold tabular-nums">{at(leg.expectedStartTime)}</span>
+                {chip(leg)}
+              </>)}
+              {line(<span className="truncate text-muted-foreground">
+                {stay ? "bli sittende" : `fra ${formatStopName(leg.fromPlace.name ?? "")}`}
+              </span>)}
+            </>
+          ),
+        });
+      });
+    }
+    const tB = Date.parse(step.pattern.expectedEndTime);
+    const deltaMin = Math.round((tB - tA) / 60000);
+    const lastLeg = legs[legs.length - 1];
+    // Går du det siste stykket (Nesttun → Øvsttun: bli sittende ett stopp og
+    // gå 24 min), får gangen sin egen node — ellers så det ut som du satt på.
+    const lastTransit = [...legs].reverse().find((l) => l.mode !== "foot");
+    const endWalkMin = Math.round((lastLeg?.mode === "foot" ? lastLeg.duration ?? 0 : 0) / 60);
+    if (!step.isWalk && lastTransit && endWalkMin >= 3) {
+      nodes.push({
+        key: "walk-end",
+        want: yOf(lastTransit.expectedEndTime),
+        lines: 2,
+        dot: "stop",
+        above: "solid",
+        body: (
+          <>
+            {line(<><Footprints className="h-3.5 w-3.5 shrink-0" /><span className="truncate font-semibold">Gå {endWalkMin} min</span></>)}
+            {line(<span className="truncate text-muted-foreground">fra {formatStopName(lastTransit.toPlace.name ?? "")}</span>)}
+          </>
+        ),
+      });
+    }
+    const risky = !step.isWalk && step.makeProb < 1;
+    nodes.push({
+      key: "end",
+      // Samme skala som plan A, men alltid synlig lavere når den er senere —
+      // og ikke uendelig lang når plan A sin rest er bare et par minutter.
+      want: tB > tA
+        ? yA + Math.min(BRANCH_MAX_EXTRA, Math.max(BRANCH_MIN_EXTRA, ((tB - tA) / 60000) * pxPerMin))
+        : yOf(step.pattern.expectedEndTime),
+      lines: risky ? 3 : 2,
+      dot: "flag",
+      above: step.isWalk || endWalkMin >= 3 ? "dotted" : "solid",
+      body: (
+        <>
+          {line(<span className="font-mono text-[15px] font-bold tabular-nums">{at(step.pattern.expectedEndTime)}</span>)}
+          {line(<span className="truncate text-muted-foreground">
+            {deltaMin > 0 ? `${deltaMin} min senere` : deltaMin < 0 ? `${-deltaMin} min tidligere` : "samme tid"}
+          </span>)}
+          {risky && line(<span className="truncate text-muted-foreground">byttet: {oftenShort(step.makeProb)}</span>)}
+        </>
+      ),
+    });
+  }
+
+  // Plasser nodene: etter klokkeslett, men aldri oppå hverandre.
+  const tops: number[] = [];
+  nodes.forEach((n, i) => {
+    const want = n.want - 8;
+    tops.push(i === 0 ? 0 : Math.max(want, tops[i - 1] + nodes[i - 1].lines * BRANCH_LINE_H + 12));
+  });
+  const last = nodes.length - 1;
+  const colH = tops[last] + nodes[last].lines * BRANCH_LINE_H + 8;
+
+  const bx = geo?.bx ?? 220;
+  const H = BRANCH_FORK_H;
+  const amberStroke = "stroke-amber-600 dark:stroke-amber-500";
+
+  // Resten: «Eller vent på» og plan C, D … under begge strekene.
+  const extras: React.ReactNode[] = [];
+  const origArrMs = tA;
+  chain.forEach(({ step: s, alts }, i) => {
+    if (i > 0) {
+      extras.push(
+        <div key={`c-${i}`} className="space-y-1.5 border-l-2 border-amber-500/60 pl-3">
+          <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+            Mister du det byttet også ({oftenDays(s.needProb)}):
+          </div>
+          <SimplePlanSummary step={s} origArrMs={origArrMs} />
+        </div>,
+      );
+    }
+    alts.forEach((a, j) => extras.push(
+      <div key={`a-${i}-${j}`} className="border-l-2 border-amber-500/60 pl-3">
+        <SimplePlanSummary step={a} origArrMs={origArrMs} lead={i === 0 ? "Plan B – eller vent på:" : "Eller vent på:"} />
+      </div>,
+    ));
+  });
+
+  return (
+    <div ref={wrapRef} className="relative !mt-0" data-testid="plan-b-branch">
+      {/* Knekken: plan A fortsetter rett ned, plan B bøyer av til høyre. */}
+      <div className="relative" style={{ height: H }} aria-hidden>
+        <span
+          className="absolute bottom-0 w-0 -translate-x-1/2 border-l-2 border-dotted border-muted-foreground/50"
+          style={{ left: RAIL_A_X, top: -12 }}
+        />
+        <svg className="absolute inset-0 h-full w-full overflow-visible" fill="none">
+          <path
+            d={`M ${RAIL_A_X} 0 C ${RAIL_A_X} ${H * 0.62}, ${bx} ${H * 0.38}, ${bx} ${H}`}
+            className={amberStroke}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+        </svg>
+        <span
+          className="absolute top-0 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-600 dark:bg-amber-500"
+          style={{ left: RAIL_A_X }}
+        />
+      </div>
+      <div className="flex items-start">
+        <div ref={leftRef} className="min-w-0 flex-1 space-y-3">{children}</div>
+        <div
+          ref={colRef}
+          className="relative w-[40%] max-w-60 shrink-0"
+          style={{ height: colH }}
+          aria-label="Plan B"
+          role="group"
+        >
+          {nodes.map((n, i) => {
+            const from = i === 0 ? 0 : tops[i - 1] + 8;
+            const to = tops[i] + 8;
+            return (
+              <span
+                key={`seg-${n.key}`}
+                aria-hidden
+                className={cn(
+                  "absolute left-2 -translate-x-1/2",
+                  n.above === "solid"
+                    ? "w-[3px] bg-amber-600 dark:bg-amber-500"
+                    : "w-0 border-l-2 border-dotted border-amber-600 dark:border-amber-500",
+                )}
+                style={{ top: from, height: Math.max(0, to - from) }}
+              />
+            );
+          })}
+          {nodes.map((n, i) => (
+            <Fragment key={n.key}>
+              {n.dot === "start" && (
+                <span aria-hidden className="absolute left-2 size-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-600 dark:bg-amber-500" style={{ top: tops[i] + 8 }} />
+              )}
+              {n.dot === "stop" && (
+                <span aria-hidden className="absolute left-2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-amber-600 bg-background dark:border-amber-500" style={{ top: tops[i] + 8 }} />
+              )}
+              {n.dot === "flag" && (
+                <Flag aria-label="Fremme" className="absolute left-2 h-4 w-4 -translate-x-1/2 bg-background text-amber-700 dark:text-amber-400" style={{ top: tops[i] }} />
+              )}
+              <div className="absolute left-[22px] right-0" style={{ top: tops[i] }}>{n.body}</div>
+            </Fragment>
+          ))}
+        </div>
+      </div>
+      {extras.length > 0 && <div className="mt-3 space-y-3">{extras}</div>}
+    </div>
+  );
+}
+
+function TransferFallbacks({
+  pattern,
+  legAIdx,
+  missProb,
+  duckStats,
+  destination,
+  selectedModes,
+  walkSpeedKmh,
+  transferMarginMin,
+  duckReady,
+  duckQuery,
+  statsWindow,
+  simple = false,
+  branchOpen = false,
+  onToggleBranch,
+}: PlanBProps & {
+  /** Enkel visning: plan B bak en knapp; selve planen tegnes som en gren i
+   *  tidslinjen av kortet (PlanBBranch), ikke her (2026-12-07). */
+  simple?: boolean;
+  branchOpen?: boolean;
+  onToggleBranch?: () => void;
+}) {
+  const { legA, legB, chain, isLoading, isError, refetch } = usePlanBChain({
+    pattern, legAIdx, missProb, duckStats, destination, selectedModes,
+    walkSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
+  });
+
   // Hvilken plan-node som viser graf/detaljer: "A", "0", "0-alt-1", ...
   const [openKey, setOpenKey] = useState<string | null>(null);
-  // Enkel visning: plan B er skjult til brukeren trykker på knappen.
-  const [planBOpen, setPlanBOpen] = useState(false);
 
   if (!legB || missProb < FALLBACK_PROB_FLOOR) return null;
 
   const origArrMs = new Date(pattern.expectedEndTime).getTime();
-
-  // Tre-struktur: kjeden av planer (B → C → D ...), med rene alternativer
-  // (altOnly, f.eks. buss når gange er raskest) hektet på planen de følger.
-  const chain: Array<{ step: FallbackStep; alts: FallbackStep[] }> = [];
-  for (const s of steps ?? []) {
-    if (s.altOnly && chain.length > 0) chain[chain.length - 1].alts.push(s);
-    else if (!s.altOnly) chain.push({ step: s, alts: [] });
-  }
-
-  // Samme ord som i den enkle visningen: «N av 10 dager», ikke prosent.
-  const often = (p: number) =>
-    p >= 0.95 ? "nesten alltid" : p < 0.1 ? "sjelden" : `ca. ${Math.round(p * 10)} av 10 dager`;
+  const often = oftenDays;
   const at = (iso: string) => formatTime(iso);
 
   const detailsToggle = (k: string) => (
@@ -2816,98 +3203,42 @@ function TransferFallbacks({
   };
 
   // Hvordan reserven er funnet — bak et info-ikon (Emilie 2.12: for mye tekst).
-  const searchedFrom = (
-    <InfoTip ariaLabel="Hvordan plan B er funnet">
-      Søkt fra {formatStopName(legA.toPlace.quay?.name ?? legA.toPlace.name ?? "")}, der {legA.line?.publicCode ? `linje ${legA.line.publicCode}` : "det du kommer med"} stopper,
-      kl. {formatTime(legA.expectedEndTime)}: det som er fremme først av å bli sittende, en senere avgang, et annet bytte eller å gå.
-      Avganger før {formatTime(legB.expectedStartTime)} er ikke med – dem har du mistet.
-    </InfoTip>
-  );
-
-  // Enkel visning: hver plan som linjebrikker med tider (samme stil som
-  // reisekortene), og ÉN kort linje om hvor mye senere og byttets risiko.
-  const renderSimplePlan = (step: FallbackStep, k: string, lead?: string) => {
-    const deltaMin = Math.round((new Date(step.pattern.expectedEndTime).getTime() - origArrMs) / 60000);
-    const walkMinutes = Math.round(
-      step.pattern.legs.reduce((a, l) => a + (l.mode === "foot" ? l.duration ?? 0 : 0), 0) / 60,
-    );
-    // Bli sittende: si det i ord — brikken alene så ut som en ny avgang.
-    const stayLeg = step.stayOn ? step.pattern.legs[0] : null;
-    const afterStay = stayLeg ? step.pattern.legs.slice(1) : [];
-    const stayNext = afterStay.find((l) => l.mode !== "foot");
-    const stayText = stayLeg
-      ? `Bli sittende på ${simpleLegName(stayLeg)} til ${formatStopName(stayLeg.toPlace.name ?? "")}` +
-        (stayNext
-          ? `, bytt til ${simpleLegName(stayNext)}`
-          : walkMinutes > 0 ? ` og gå derfra (${walkMinutes} min)` : "")
-      : null;
-    return (
-      <div key={k} className="space-y-1.5">
-        {lead && <div className="text-xs text-muted-foreground">{lead}</div>}
-        {stayText && <div className="text-[13px] font-semibold leading-snug">{stayText}</div>}
-        <TripTimeline pattern={step.pattern} />
-        <div className="text-xs text-muted-foreground">
-          {step.isWalk
-            ? `Gå ${walkMinutes} min fra ${formatStopName(step.pattern.legs[0]?.fromPlace.name ?? "")}`
-            : stayLeg
-              ? `Du er på ${simpleLegName(stayLeg)} allerede`
-              : `Fra ${formatStopName(step.pattern.legs.find((l) => l.mode !== "foot")?.fromPlace.name ?? "")}`}
-          {deltaMin > 0 && ` · ${deltaMin} min senere`}
-          {!step.isWalk && step.makeProb < 1 && ` · byttet rekker du ${often(step.makeProb)}`}
-        </div>
-      </div>
-    );
-  };
-  const renderSimpleBranch = (i: number): React.ReactNode => {
-    if (i >= chain.length) return null;
-    const { step, alts } = chain[i];
-    return (
-      <div className={cn("space-y-3", i > 0 && "border-l-2 border-amber-500/60 pl-3")}>
-        {i > 0 && (
-          <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
-            Mister du det byttet også ({often(step.needProb)}):
-          </div>
-        )}
-        {renderSimplePlan(step, `${i}`)}
-        {alts.map((a, j) => renderSimplePlan(a, `${i}-alt-${j}`, "Eller vent på:"))}
-        {renderSimpleBranch(i + 1)}
-      </div>
-    );
-  };
+  const searchedFrom = <PlanBSearchedFrom legA={legA} legB={legB} />;
 
   if (simple) {
+    // Selve planen tegnes som en gren i tidslinjen (PlanBBranch i kortet).
+    // Her: knappen, og en melding når det ikke finnes noen gren å tegne —
+    // knappen skal alltid gi synlig svar (no-dead-ui-controls).
     const first = chain[0]?.step;
+    const open = branchOpen;
+    const nothing = !isLoading && (isError || chain.length === 0);
     return (
       <div className="mt-1">
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-[3px] border px-2.5 py-1 text-[13px] font-semibold",
-            planBOpen ? "border-foreground bg-foreground text-background" : "border-foreground/70 hover:bg-muted",
+            "inline-flex max-w-full flex-wrap items-center gap-x-1.5 rounded-[3px] border px-2.5 py-1 text-left text-[13px] font-semibold",
+            open ? "border-foreground bg-foreground text-background" : "border-foreground/70 hover:bg-muted",
           )}
-          aria-expanded={planBOpen}
-          onClick={() => setPlanBOpen((o) => !o)}
+          aria-expanded={open}
+          onClick={() => {
+            // Feilet søket (f.eks. 429 fra Entur), prøver vi igjen når knappen
+            // åpnes på nytt — retry er av, og svaret ble ellers liggende.
+            if (!open && isError) void refetch();
+            onToggleBranch?.();
+          }}
         >
-          Plan B
-          <span className={cn("font-normal", planBOpen ? "text-background/80" : "text-muted-foreground")}>
+          <span className="whitespace-nowrap">{open ? "Skjul plan B" : "Vis plan B"}</span>
+          <span className={cn("whitespace-nowrap font-normal", open ? "text-background/80" : "text-muted-foreground")}>
             {isLoading ? "– leter …" : first ? `– fremme ${at(first.pattern.expectedEndTime)}` : isError ? "– fant ingen" : ""}
           </span>
-          {planBOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
-        {planBOpen && (
-          <div className="mt-2 border-l-[6px] border-amber-500 bg-card py-2 pl-3 pr-2 space-y-3">
-            <p className="text-[13px] leading-snug">
-              <strong>Mister du byttet</strong>{" "}
-              <span className="text-muted-foreground">({often(missProb)})</span>{" "}
-              <span className="inline-block align-middle">{searchedFrom}</span>
-            </p>
-            {isLoading && <p className="text-xs text-muted-foreground">Finner neste mulighet …</p>}
-            {isError && <p className="text-xs text-muted-foreground">Kunne ikke hente plan B.</p>}
-            {!isLoading && !isError && chain.length === 0 && (
-              <p className="text-xs text-muted-foreground">Fant ingen annen måte å komme fram på.</p>
-            )}
-            {renderSimpleBranch(0)}
-          </div>
+        {open && nothing && (
+          <p className="mt-1.5 border-l-[6px] border-amber-500 py-1 pl-2 text-xs text-muted-foreground">
+            {isError ? "Kunne ikke hente plan B. Prøv igjen senere." : "Fant ingen annen måte å komme fram på."}{" "}
+            <span className="inline-block align-middle">{searchedFrom}</span>
+          </p>
         )}
       </div>
     );
@@ -3039,6 +3370,9 @@ function TripCard({
   const [showMap, setShowMap] = useState(false);
   // Gå-legg der brukeren har åpnet «Vis veibeskrivelse» (mini-kart for gangen)
   const [walkMapLeg, setWalkMapLeg] = useState<number | null>(null);
+  // Enkel visning: byttet (legget FØR byttet) der plan B er åpnet som gren
+  // i tidslinjen. Én om gangen.
+  const [planBLeg, setPlanBLeg] = useState<number | null>(null);
 
   // ---------- Build transfer specs (one per transit→transit handover) ----------
   // Samme spec-nøkler ("t0", "t1", ...) som sidenivå-prefetchen bruker.
@@ -3832,7 +4166,11 @@ function TripCard({
           {simple && twin && (
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs"><TwinLines twin={twin} /></div>
           )}
-          {pattern.legs.map((leg, legIdx) => {
+          {(() => {
+          // Plan B som gren (enkel visning): leggene etter byttet står i venstre
+          // kolonne i PlanBBranch, grenen i høyre.
+          let branchProps = null as PlanBProps | null;
+          const legEls = pattern.legs.map((leg, legIdx) => {
             const lineRef = leg.line?.id ?? "";
             const hasDelayData = MODES_WITH_DELAY_DATA.has(leg.mode) && !!lineRef;
 
@@ -3845,6 +4183,26 @@ function TripCard({
             const transferInfo = transferIdx != null
               ? transferAnalysis.transfers[transferIdx] ?? null
               : null;
+
+            // Plan B (B/C/D) når overgangen kan ryke (>5 % sjanse)
+            const fbProps: PlanBProps | null = destination && transferInfo &&
+              (transferInfo.broken ||
+                (transferInfo.probs.default >= 0 && transferInfo.probs.default < 0.95))
+              ? {
+                  pattern,
+                  legAIdx: legIdx,
+                  missProb: transferInfo.broken ? 1 : 1 - transferInfo.probs.default,
+                  duckStats,
+                  destination,
+                  selectedModes,
+                  walkSpeedKmh,
+                  transferMarginMin,
+                  duckReady,
+                  duckQuery,
+                  statsWindow,
+                }
+              : null;
+            if (simple && fbProps && planBLeg === legIdx) branchProps = fbProps;
 
             const transferBlock = transferInfo ? (
                 <div className={simple ? "space-y-1 pt-1" : "py-2 px-3 space-y-1"}>
@@ -3899,10 +4257,10 @@ function TripCard({
                     const cur = opts.find((o) => o.current);
                     if (opts.length < 2 || !cur) return null;
                     return (
-                      <label className={cn(!simple && "ml-5", "text-xs text-muted-foreground flex items-center gap-1.5")}>
+                      <label className={cn(!simple && "ml-5", "text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5")}>
                         Bytt på
                         <select
-                          className="bg-transparent text-foreground underline decoration-dotted underline-offset-2 cursor-pointer max-w-[16rem]"
+                          className="min-w-0 bg-transparent text-foreground underline decoration-dotted underline-offset-2 cursor-pointer max-w-full sm:max-w-[16rem]"
                           value={cur.stopPlaceId}
                           onChange={(e) => {
                             const o = opts.find((x) => x.stopPlaceId === e.target.value);
@@ -3948,22 +4306,12 @@ function TripCard({
                     </div>
                   )}
                   {/* Plan-tre (B/C/D) når overgangen kan ryke (>5 % sjanse) */}
-                  {destination &&
-                    (transferInfo.broken ||
-                      (transferInfo.probs.default >= 0 && transferInfo.probs.default < 0.95)) && (
+                  {fbProps && (
                       <TransferFallbacks
-                        pattern={pattern}
-                        legAIdx={legIdx}
-                        missProb={transferInfo.broken ? 1 : 1 - transferInfo.probs.default}
-                        duckStats={duckStats}
-                        destination={destination}
-                        selectedModes={selectedModes}
-                        walkSpeedKmh={walkSpeedKmh}
-                        transferMarginMin={transferMarginMin}
-                        duckReady={duckReady}
-                        duckQuery={duckQuery}
-                        statsWindow={statsWindow}
+                        {...fbProps}
                         simple={simple}
+                        branchOpen={planBLeg === legIdx}
+                        onToggleBranch={() => setPlanBLeg(planBLeg === legIdx ? null : legIdx)}
                       />
                     )}
                 </div>
@@ -3983,7 +4331,9 @@ function TripCard({
                 </div>
               ) : null;
               const platform = (st?: StopEntry) =>
-                st?.platform ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">Perrong {st.platform}</span> : null;
+                // Mellomrom foran: uten det ble «busstasjonPerrong» ett ord som
+                // ikke kunne brytes og rant inn i plan B-grenen på mobil.
+                st?.platform ? <>{" "}<span className="ml-0.5 whitespace-nowrap text-xs font-normal text-muted-foreground">Perrong {st.platform}</span></> : null;
 
               if (leg.mode === "foot") {
                 const distM = Math.round(leg.distance || 0);
@@ -4437,7 +4787,15 @@ function TripCard({
                 {transferBlock}
               </div>
             );
-          })}
+          });
+          if (!branchProps || planBLeg == null) return legEls;
+          return (
+            <>
+              {legEls.slice(0, planBLeg + 1)}
+              <PlanBBranch {...branchProps}>{legEls.slice(planBLeg + 1)}</PlanBBranch>
+            </>
+          );
+          })()}
 
           {/* Rutekart — nederst i reiseforslaget. Lat: Leaflet/kartflisene
               lastes først når brukeren klikker «Vis kart». */}

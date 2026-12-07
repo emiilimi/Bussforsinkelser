@@ -5,6 +5,48 @@
 
 **Sist oppdatert**: 2026-12-07
 
+## Endringslogg — 2026-12-07: plan B som gren i tidslinjen (`feat/planb-gren`)
+
+I det utvidede kortet (enkel visning) åpnet «Vis plan B» før en boks under
+knappen. Nå tegnes plan B som en **gren** i den loddrette tidslinjen:
+
+- **Knekken**: rett under byttet du kan miste bøyer en oransje kurve av fra
+  plan A-streken og ut til høyre. Plan A fortsetter rett ned (prikket bytte).
+- **Grenen** går nedover ved siden av resten av plan A: «Mister du byttet /
+  N av 10 dager» (med ⓘ for hvordan den er funnet), så én node per avgang
+  (klokkeslett, linjebrikke, «fra X» eller «bli sittende»), en «Gå N min»-node
+  når siste biten er gange (≥ 3 min), og flagg med ankomst og «N min senere».
+  Prikket strek = venting/gange, hel = du sitter på.
+- **Tidsskala = plan A sin, målt**: px/min = høyden fra knekken til
+  plan A-flagget (`[data-tl-dot="flag"]`) delt på minuttene. Nodene plasseres
+  etter klokkeslett, men aldri tettere enn tekstene tåler. Er plan B senere
+  fremme, står flagget så mye lavere (minst 28, høyst 280 px); samme tid gir
+  flagg på samme høyde. Første utkast hadde tak på 16 px/min — da havnet en
+  plan B som var fremme SAMTIDIG langt over plan A-flagget (lang rest med
+  bytteknapper = mange px/min). Taket er fjernet; bare ekstralengden er klemt.
+- **Ingen ekstra Entur-kall**: `usePlanBChain` (trukket ut av
+  `TransferFallbacks`) brukes av både knappen og grenen (`PlanBBranch`) med
+  samme React Query-nøkkel. Tilstanden (`planBLeg`) ligger i `TripCard`; én
+  gren om gangen, og leggene etter byttet legges i grenens venstre kolonne.
+- **Knappen svarer alltid**: «Vis plan B – fremme 12:25» / «Skjul plan B».
+  Mens den leter: grenen med «Finner plan B …». Feil eller ingen plan: melding
+  under knappen. Feilet søk (f.eks. 429 fra Entur) prøves på nytt når knappen
+  åpnes igjen — før ble feilen liggende (`retry: false`).
+- **Mobil (375 px)**: grenen er 40 % av bredden (maks 15rem); plan A står i
+  `min-w-0 flex-1`. To ting som rant over på smal bredde er rettet: stoppnavn
+  og «Perrong X» manglet mellomrom og ble ett ubrytbart ord, og «Bytt på»-
+  velgeren hadde `max-w-[16rem]` uansett bredde. Knappen brytes i to biter.
+- Plan C («Mister du det byttet også») og «Eller vent på»-alternativer vises
+  under begge strekene som før (`SimplePlanSummary`). Full visning er uendret.
+- Etter at tekstsvaret over kortene ble fjernet (c73f225) er grenen det
+  ENESTE stedet plan B vises i den enkle visningen.
+
+Testet med ekte klikk på 375 px og 1280 px (Lyderhornsveien → Øvsttun,
+7.12 ~11:15): plan B fremme 12:25 / 12:54 mot plan A 12:11 / 12:41, og en
+plan B som er fremme samtidig (flaggene på linje). `tsc` og
+`VITE_APP=reise vite build` grønne. Kringsjå → Skullerud hadde bare trygge
+bytter på søketidspunktet (ingen plan B å vise).
+
 ## Endringslogg — 2026-12-07: «alle stopp» fra overgangsfilene; svaret i tekst fjernet
 
 - **«Vis hele avgangen (alle stopp)»** (`ServiceJourneyDetail`) leses av
