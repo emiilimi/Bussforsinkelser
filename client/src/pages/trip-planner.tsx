@@ -994,15 +994,15 @@ const ESTIMATE_KEY = "sentur_vis_estimat";
 const ESTIMATE_LEVEL_KEY = "sentur_estimat_niva";
 const ESTIMATE_LEVELS: Record<EstimateLevel, { q: number; title: string; legend: string; sentence: string }> = {
   p50: {
-    q: 0.5, title: "Halvparten av dagene", legend: "halvparten av dagene senere",
+    q: 0.5, title: "Estimat", legend: "estimat",
     sentence: "Slik det pleier å gå: halvparten av dagene er det senere enn tiden vi viser.",
   },
   p80: {
-    q: 0.8, title: "4 av 5 dager", legend: "senest 4 av 5 dager",
+    q: 0.8, title: "1 av 5 dager", legend: "senere bare 1 av 5 dager",
     sentence: "Litt forsiktig: bare 1 dag av 5 er det senere enn tiden vi viser.",
   },
   p95: {
-    q: 0.95, title: "19 av 20 dager", legend: "senest 19 av 20 dager",
+    q: 0.95, title: "1 av 20 dager", legend: "senere bare 1 av 20 dager",
     sentence: "Nesten alltid: bare 1 dag av 20 er det senere. For avtaler du ikke kan komme for sent til.",
   },
 };
@@ -4454,7 +4454,7 @@ function TripCard({
                 if (anyPending) {
                   parts.push(<span key="p" className="inline-flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" /> Henter forsinkelsen …</span>);
                 } else if (anyEst) {
-                  parts.push(<span key="e">~ anslått: {ESTIMATE_LEVELS[estimate!].legend}</span>);
+                  parts.push(<span key="e">~ {ESTIMATE_LEVELS[estimate!].legend}</span>);
                 }
                 if (!anyPending && cardEst.arrival.kind === "est" && cardEst.arrivalLive) {
                   parts.push(<span key="a">~ ankomst: sanntid med margin for {transferAnalysis.hasTransfers ? "byttet og " : ""}prognosen</span>);

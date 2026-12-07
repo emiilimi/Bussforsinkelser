@@ -12,8 +12,9 @@ lite info-ikon for å velge P80/P95. Gjelder bare enkel visning («Vis alle tall
 har sin egen P50/P80/P95-avkryssing, urørt).
 
 - **Bryter over kortlista** (`EstimateToggle`): «Vis estimert forsinkelse».
-  Info-ikonet (TapTip) åpner tre valg i vanlige ord: «Halvparten av dagene»,
-  «4 av 5 dager», «19 av 20 dager», med én setning hver. Velger du et nivå,
+  Info-ikonet (TapTip) åpner tre valg: «Estimat» (P50), «1 av 5 dager» (P80)
+  og «1 av 20 dager» (P95) — hvor ofte det er senere enn tiden vi viser —
+  med én setning hver (ordlyd etter Emilie 7.12). Velger du et nivå,
   slås bryteren på. Av/på og nivå huskes per nettleser (`sentur_vis_estimat`,
   `sentur_estimat_niva`). Av som standard.
 - **Tidene** (`EstLegTime`): «~11:50» med rutetiden lite under når de er
@@ -21,8 +22,8 @@ har sin egen P50/P80/P95-avkryssing, urørt).
   i den loddrette i det utvidede kortet. Legg med **sanntid**: Enturs tid og
   «sanntid» under, ingen historikk oppå (`lib/live-model`). Legg **uten
   målinger**: rutetiden og «rutetid» under.
-- **Linje under tidslinjen** på hvert kort sier hva tidene er: «~ anslått:
-  senest 4 av 5 dager», «Sanntid: T-bane 5, T-bane 3», «Ingen målinger for
+- **Linje under tidslinjen** på hvert kort sier hva tidene er: «~ estimat» /
+  «~ senere bare 1 av 5 dager» / «~ senere bare 1 av 20 dager», «Sanntid: T-bane 5, T-bane 3», «Ingen målinger for
   ekspressbuss VY170 – ankomst anslått ut fra lignende linjer», «Ankomst:
   mangler data om byttet», og «Henter forsinkelsen …» mens tallene kommer.
   Bryteren gir altså synlig svar på hvert kort, også når data mangler.
