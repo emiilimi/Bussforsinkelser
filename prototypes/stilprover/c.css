@@ -19,7 +19,7 @@
   --input-h: 40px; --pad: 14px;
 }
 body { font-size: 14px; }
-.field label, .kpis dt, .stats-head .kicker, .divider, .worst th { font-family: var(--font-num); }
+.kpis dt, .stats-head .kicker, .divider, .worst th { font-family: var(--font-num); }
 .brand { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
 .brand::before { content: "●"; color: var(--ok); font-size: 11px; margin-right: 6px; vertical-align: 2px; }
 .chip { height: 20px; font-size: 12px; padding: 0 5px; }
@@ -33,7 +33,8 @@ body { font-size: 14px; }
 .tl .rail { width: 2px; }
 .tl .node { width: 9px; height: 9px; border-width: 1.5px; margin-top: 5px; }
 .quay, .sub, .xfer-box { font-size: 12px; }
-.seg button { font-size: 13px; }
+.pill, .check { height: 32px; font-size: 13.5px; }
+.tabs button { font-size: 13.5px; }
 .go { font-weight: 500; }
 .warn-note { border-radius: var(--radius); border: 1px solid var(--line); border-left: 4px solid var(--warn); font-size: 13px; }
 .kpis dd { font-family: var(--font-num); font-size: 21px; font-weight: 500; letter-spacing: -0.02em; }

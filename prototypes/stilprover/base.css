@@ -32,28 +32,45 @@ b { font-weight: 600; }
 
 /* ── Innhold ───────────────────────────────────────────── */
 .wrap { padding: 20px var(--pad) 40px; max-width: 1100px; margin: 0 auto; }
-.intro h1 { font-family: var(--font-head); font-size: var(--h1); font-weight: var(--h1-weight); letter-spacing: var(--h1-tracking); line-height: 1.1; }
-.lede { color: var(--muted); margin-top: 8px; max-width: 52ch; }
+.stage { font-size: 11px; color: #a0a0a0; font-family: system-ui, sans-serif; margin: 0 0 8px; letter-spacing: .02em; }
+.stage:not(:first-child) { margin-top: 28px; }
+.ask { font-family: var(--font-head); font-size: var(--h1); font-weight: var(--h1-weight); letter-spacing: var(--h1-tracking); line-height: 1.15; }
 
-.search { margin-top: 20px; display: grid; gap: 14px; background: var(--surface); border: var(--card-border); border-radius: var(--radius); padding: var(--pad); }
-.field { display: grid; gap: 5px; min-width: 0; }
-.field label { font-size: var(--label-size); font-weight: var(--label-weight); text-transform: var(--label-transform); letter-spacing: var(--label-tracking); color: var(--muted); }
-.input { height: var(--input-h); display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.places { display: grid; grid-template-columns: 1fr; gap: 8px; position: relative; }
-.swap { position: absolute; right: 10px; top: 50%; translate: 0 -4px; width: 32px; height: 32px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 50%; z-index: 1; }
+/* Søkeskjema: Fra/Til med etiketten inne i feltet, én tidsknapp, én
+   avkrysning. Alt i samme skriftstørrelse. */
+.search { margin-top: 14px; display: grid; gap: 10px; }
+.places { display: grid; gap: 6px; position: relative; }
+.place { display: flex; align-items: center; gap: 10px; height: var(--input-h); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.place > span { width: 2.2em; flex: none; color: var(--muted); }
+.place input { flex: 1; width: 0; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); }
+.place:focus-within { border-color: var(--ink); }
+.places .place { padding-right: 52px; }
+.swap { position: absolute; right: 10px; top: 50%; translate: 0 -50%; width: 34px; height: 34px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 50%; }
 .swap svg { width: 16px; height: 16px; }
-.when { display: grid; grid-template-columns: 1fr 88px; gap: 8px; }
-.when .grow { grid-column: 1 / -1; }
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: var(--radius); padding: 3px; gap: 3px; min-height: var(--input-h); }
-.seg button { border-radius: calc(var(--radius) - 1px); font-size: 14px; display: grid; place-content: center; line-height: 1.2; padding: 4px 6px; }
-.seg button small { font-size: 11px; opacity: .75; }
-.seg button.on { background: var(--accent); color: var(--accent-ink); }
-.actions { display: flex; gap: 8px; align-items: center; }
-.go { flex: 1; height: var(--input-h); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius); font-weight: 600; }
-.more { padding: 0 12px; height: var(--input-h); color: var(--muted); font-size: 14px; }
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.pill svg { width: 16px; height: 16px; color: var(--muted); }
+.pill[aria-expanded="true"] { border-color: var(--ink); }
+.check { justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.when-panel { display: grid; gap: 8px; padding: 10px 0 2px; }
+.when-panel[hidden] { display: none; }
+.tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line); }
+.tabs button { padding: 6px 0; margin-bottom: -1px; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--ink); border-bottom-color: var(--ink); }
+.dt { display: grid; grid-template-columns: 1fr 110px; gap: 6px; }
+.go { height: var(--input-h); background: var(--accent); color: var(--accent-ink); border-radius: var(--radius); font-weight: 600; }
+.summary { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.summary .route { font-weight: 600; }
+.summary .arrow { color: var(--muted); font-weight: 400; }
+.summary .route, .summary .when { display: block; }
+.summary .when { color: var(--muted); font-size: 14px; }
+.summary button { margin-left: auto; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.method { font-size: 13px; color: var(--muted); }
+.method a { color: inherit; }
 
 /* ── Reisekort ─────────────────────────────────────────── */
-.results { margin-top: 20px; display: grid; gap: 12px; }
+.results { margin-top: 12px; display: grid; gap: 12px; }
 .trip { background: var(--surface); border: var(--card-border); border-radius: var(--radius); padding: 14px var(--pad); }
 .trip.open { border: var(--card-open-border); }
 .trip-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
@@ -142,10 +159,15 @@ b { font-weight: 600; }
   .nav-sec { display: none; }
   .wrap { padding: 36px 32px 60px; }
   .planner { max-width: 760px; }
-  .places { grid-template-columns: 1fr 1fr; gap: 40px; }
-  .swap { left: 50%; right: auto; translate: -50% -4px; }
-  .when { grid-template-columns: 180px 110px 1fr; }
-  .when .grow { grid-column: auto; }
+  .places { grid-template-columns: 1fr 1fr; gap: 44px; }
+  .places .place { padding-right: 12px; }
+  .swap { left: 50%; right: auto; translate: -50% -50%; }
+  .search { grid-template-columns: 1fr auto; align-items: center; }
+  .places { grid-column: 1 / -1; }
+  .go { grid-column: 2; grid-row: 2; padding: 0 28px; }
+  .opts { grid-column: 1; grid-row: 2; }
+  .when-panel { grid-column: 1 / -1; max-width: 420px; }
+  .check { grid-column: 1; }
   .kpis { grid-template-columns: repeat(4, 1fr); }
   .stats-grid { grid-template-columns: 1.4fr 1fr; }
 }
