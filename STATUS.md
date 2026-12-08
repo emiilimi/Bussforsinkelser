@@ -5,6 +5,27 @@
 
 **Sist oppdatert**: 2026-12-08
 
+## Endringslogg — 2026-12-08 (2): linjefilene hang i nattjobben — fire spørringer i stedet for én
+
+Natt til 8.12 ble `lines`-steget drept to ganger etter 45 min (resten av
+natten gikk normalt; PC-en var våken, strøm og skjerm på). Feilsøkt:
+
+- Prosessen sto med **0 CPU** og alle tråder i vent — vranglås, ikke tregt.
+- Samme med tom spill-mappe, med 1 tråd, uten `MATERIALIZED`, og med bare
+  1/8 av linjene (2,3 GB minne, ingen spill). Altså ikke minne eller disk.
+- Med vinduet 8.11–7.12 dekker det **6 ukefiler** (8.11 er søndagen i W45)
+  — første gang; før var det 5. Alle 5-fil-utvalg gikk på 7–10 s, og hver av
+  de fire delene av UNION ALL-en gikk alene på 2–5 s med alle 6 filene. Bare
+  hele spørringen (CTE + UNION ALL av fire aggregater over 6 filer) hang.
+  DuckDB 1.5.1 (uendret siden april).
+
+**Retting** (`pipeline/line_shards.py`): radene leses én gang til en
+temp-tabell (`line_rows`), og de fire aggregatene kjøres hver for seg. Samme
+svar; full kjøring 144 s (før: 95–187 s), `check_line_parity.py --n 40`: 0 avvik. Nettleserens SQL for én linje hang ikke på de samme 6 filene.
+
+Nettleserens `apiLineDistribution` har samme UNION ALL-form, men for én linje
+— brukes bare når Linjeanalysen har andre filtre enn standardvisningen.
+
 ## Endringslogg — 2026-12-08: «Tid til å bytte» — ett valg i stedet for to
 
 Emilie: «det er fortsatt krøll når man må velge overgangstid og "vis alle

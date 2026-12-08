@@ -31,6 +31,13 @@ Env:
   LINE_SHARDS      antall filer (default 1024)
   LINE_DAYS        vindu i dager (default 30 = Linjeanalysens standard)
   LINES_OUT_DIR    utmappe (default <PARQUET_DIR>/lines)
+
+Fire spørringer, ikke én (2026-12-08): som ÉN spørring (CTE + UNION ALL av
+fire aggregater) ble den stående for alltid med 0 CPU når vinduet dekket 6
+ukefiler — DuckDB 1.5.1, uavhengig av tråder, minne og spill. Hver del alene
+og alle 5-fil-utvalg gikk på sekunder. Natt til 8.12 ble steget drept to
+ganger etter 45 min. Nå leses radene én gang til en temp-tabell, og de fire
+aggregatene kjøres hver for seg — samme svar.
 """
 from __future__ import annotations
 
@@ -67,16 +74,20 @@ def line_shard_of(line_ref: str, shards: int = LINE_SHARDS) -> int:
     return zlib.crc32(line_ref.encode("utf-8")) % shards
 
 
-def distribution_sql(files: list[Path], from_date: str) -> str:
-    """apiLineDistribution med line_ref i hver GROUP BY."""
+def distribution_sql(files: list[Path], from_date: str) -> tuple[str, list[str]]:
+    """apiLineDistribution med line_ref i hver GROUP BY.
+
+    Gir (CREATE TEMP TABLE line_rows ..., [fire SELECT-er mot line_rows]). Se docstringen
+    øverst for hvorfor delene ikke er én UNION ALL.
+    """
     file_list = ", ".join(f"'{f.as_posix()}'" for f in files)
     counts = f"""
       COUNT(*)::INTEGER AS n, SUM(d) AS s,
       SUM(CASE WHEN d < {EARLY_MIN} THEN 1 ELSE 0 END)::INTEGER AS early,
       SUM(CASE WHEN d >= {EARLY_MIN} AND d <= 2 THEN 1 ELSE 0 END)::INTEGER AS punctual,
       SUM(CASE WHEN d > 10 THEN 1 ELSE 0 END)::INTEGER AS late10"""
-    return f"""
-    WITH r AS MATERIALIZED (
+    create = f"""
+    CREATE OR REPLACE TEMP TABLE line_rows AS
       SELECT line_ref, date, d, service_journey_id AS sj,
         isodow(CAST(date AS DATE)) AS dow,
         CAST(SUBSTR(COALESCE(aimed_departure, aimed_arrival), 1, 2) AS INTEGER) % 24 AS hour,
@@ -86,25 +97,27 @@ def distribution_sql(files: list[Path], from_date: str) -> str:
         FROM read_parquet([{file_list}])
         WHERE {D_EXPR} IS NOT NULL AND date >= '{from_date}'
       )
-    )
+    """
+    selects = [f"""
     SELECT line_ref, 0 AS kind, NULL::VARCHAR AS date, dow, hour, b, {counts},
       NULL::DOUBLE AS p50, NULL::DOUBLE AS p80, NULL::DOUBLE AS p95,
       NULL::DOUBLE AS sd, NULL::INTEGER AS deps
-    FROM r WHERE hour IS NOT NULL GROUP BY line_ref, dow, hour, b
-    UNION ALL
+    FROM line_rows WHERE hour IS NOT NULL GROUP BY line_ref, dow, hour, b
+    """, f"""
     SELECT line_ref, 1, CAST(date AS VARCHAR), NULL, NULL, NULL, {counts},
       quantile_cont(d, 0.5), quantile_cont(d, 0.8), NULL, NULL, COUNT(DISTINCT sj)::INTEGER
-    FROM r GROUP BY line_ref, date
-    UNION ALL
+    FROM line_rows GROUP BY line_ref, date
+    """, f"""
     SELECT line_ref, 2, NULL, NULL, NULL, NULL, {counts},
       quantile_cont(d, 0.5), quantile_cont(d, 0.8), quantile_cont(d, 0.95),
       STDDEV_SAMP(d), COUNT(DISTINCT CAST(date AS VARCHAR) || '|' || sj)::INTEGER
-    FROM r GROUP BY line_ref
-    UNION ALL
+    FROM line_rows GROUP BY line_ref
+    """, f"""
     SELECT line_ref, 3, CAST(date AS VARCHAR), NULL, hour, NULL, {counts},
       MIN(d), MAX(d), NULL, NULL, NULL
-    FROM r WHERE hour IS NOT NULL GROUP BY line_ref, date, hour
-    """
+    FROM line_rows WHERE hour IS NOT NULL GROUP BY line_ref, date, hour
+    """]
+    return create, selects
 
 
 def compact(v, digits: int = 3):
@@ -164,14 +177,18 @@ def build_line_shards(con=None) -> int:
 
     by_line: dict[str, list] = {}
     n_rows = 0
-    cur = con.execute(distribution_sql(use, from_date))
-    while True:
-        chunk = cur.fetchmany(200_000)
-        if not chunk:
-            break
-        for row in chunk:
-            by_line.setdefault(row[0], []).append(row[1:])
-            n_rows += 1
+    create, selects = distribution_sql(use, from_date)
+    con.execute(create)
+    for sql in selects:
+        cur = con.execute(sql)
+        while True:
+            chunk = cur.fetchmany(200_000)
+            if not chunk:
+                break
+            for row in chunk:
+                by_line.setdefault(row[0], []).append(row[1:])
+                n_rows += 1
+    con.execute("DROP TABLE line_rows")
     log.info("%d rader, %d linjer (%.0f s)", n_rows, len(by_line), time.time() - t0)
     d0 = date.fromisoformat(from_date)
     out: dict[int, dict[str, dict]] = {}
