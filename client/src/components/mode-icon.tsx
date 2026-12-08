@@ -92,3 +92,32 @@ export function ModeIcon({
     />
   );
 }
+
+/**
+ * Linjebrikke i transportmiddelets farge (stil «Lesbar», 2026-12-08): buss
+ * rød, T-bane oransje, trikk blå, tog marine, båt petrol, fly lilla. Fargen
+ * forteller hva du skal se etter på holdeplassen — den er ikke pynt.
+ * Tokenene står i index.css (--mode-*). Ukjent/annet: dempet blågrå.
+ */
+export function modeChipClass(mode: string | null | undefined): string {
+  switch (mode) {
+    case "bus":
+    case "coach":
+    case "railReplacementBus":
+    case "trolleybus":
+      return "bg-mode-bus text-white";
+    case "metro":
+      return "bg-mode-metro text-white";
+    case "tram":
+      return "bg-mode-tram text-white";
+    case "rail":
+      return "bg-mode-rail text-white";
+    case "water":
+    case "ferry":
+      return "bg-mode-water text-white";
+    case "air":
+      return "bg-mode-air text-white";
+    default:
+      return "bg-mode-other text-white";
+  }
+}

@@ -5,6 +5,36 @@
 
 **Sist oppdatert**: 2026-12-08
 
+## Endringslogg — 2026-12-08 (3): grafisk overhaul — stil «Lesbar» (D)
+
+Emilie valgte stil D blant fire prøver (`prototypes/stilprover/`, åpnes med
+launch-config `stilprover`). Gjennomført i appen:
+
+- **Skrift**: Atkinson Hyperlegible Next (Braille Institute, laget for at
+  ingen bokstav/siffer forveksles) i stedet for Schibsted Grotesk, også i
+  tall. Nullen har skråstrek — det er skriftens design.
+- **Farger** (`index.css`): kjølig lys grå bakgrunn, hvite kort, blått blekk,
+  fjordblå `--primary`/`--fjord` (sidestolpen, knapper, overskrift). Radius 10 px.
+- **Linjebrikker i transportmiddelets farge** (`modeChipClass()` i
+  `mode-icon.tsx`, tokens `--mode-*`): buss rød, T-bane oransje, trikk blå,
+  tog marine, båt petrol, fly lilla. Reiseplanleggeren og avgangstavla.
+- **Meny**: fjordblå sidestolpe (desktop) og topplinje (mobil), lys logo
+  (`public/sen-tur-logo-light.svg`). Footer uten pille-merke.
+- **Søkeskjemaet** (etter Entur/Ruter/Citymapper — Emilie: det gamle så
+  KI-generert ut): overskrift «Forsinket i dag også?» uten ingress; Fra/Til
+  med etiketten inne i feltet; ÉN tidsknapp («Dra nå», «Fremme kl. 15:30 i
+  morgen») som åpner Fremme kl./Dra kl., dato, klokkeslett og «Nå»; «Filtre»
+  som knapp; «Viktig avtale» som én avkrysning (av = vanlig dag). Etter søk
+  krymper skjemaet til én linje («Kringsjå → Skullerud / Fremme kl. 15:30 ·
+  viktig avtale», «Endre»).
+- **«Knapt bytte»**: kortets merknad «Byttet ryker ofte – regn med …» er
+  byttet med et lite flagg (⚠ Knapt bytte) som Enturs «Kort byttetid», også når
+  byttet holder under 9 av 10 dager (`KNAPT_BYTTE_BELOW`).
+- Klokkeslett halvfete i stedet for fete.
+
+Ikke gjort ennå: tidslinjens strek i linjens farge, statistikksidenes fargede
+merker (f.eks. «+5m»/«P80» på avgangstavla), `/metode` og `/om`.
+
 ## Endringslogg — 2026-12-08 (2): linjefilene hang i nattjobben — fire spørringer i stedet for én
 
 Natt til 8.12 ble `lines`-steget drept to ganger etter 45 min (resten av

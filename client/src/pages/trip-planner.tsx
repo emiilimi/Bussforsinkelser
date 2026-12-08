@@ -14,13 +14,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId, Fragment } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
   Navigation, Search, Clock, ArrowRight, AlertTriangle, CheckCircle,
   ArrowDown, ChevronDown, ChevronUp, Footprints, Bus, Train, Ship, TramFront,
   Accessibility, ArrowDownUp, ArrowUpDown, Calendar,
-  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X, Flag,
+  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X, Flag, SlidersHorizontal,
 } from "lucide-react";
 import { BusLoading } from "@/components/bus-loading";
 import { SectionLabel, StopRow } from "@/components/stop-picker";
@@ -36,7 +36,7 @@ import {
 import { formatWeekdayDateNO } from "@/lib/date-utils";
 import { ServiceJourneyDetail } from "@/components/service-journey-detail";
 import { TripRouteMap } from "@/components/trip-route-map";
-import { MODES_WITH_DELAY_DATA } from "@/components/mode-icon";
+import { MODES_WITH_DELAY_DATA, modeChipClass } from "@/components/mode-icon";
 import { LegCrowdBadge } from "@/components/crowd-badge";
 import {
   getRecentStops, addRecentStop, getFavoriteStops, toggleFavorite,
@@ -685,7 +685,7 @@ function scoreTenths(p: number): number {
 /** Klokkeslett som på Entur: sanntid i rødt og rutetiden strøket, når de er ulike.
  *  `live`: sanntid i rødt også når den er lik rutetiden («Vis estimert forsinkelse»). */
 function LegTime({ expected, aimed, strong = false, live = false }: { expected: string; aimed?: string; strong?: boolean; live?: boolean }) {
-  const base = cn("font-mono leading-tight tabular-nums", strong ? "text-[15px] font-bold" : "text-[13px]");
+  const base = cn("font-mono leading-tight tabular-nums", strong ? "text-[15px] font-semibold" : "text-[13px]");
   // Sammenlign klokkeslettene slik de vises — sekunder fra hverandre ga
   // «11:00» i rødt over en strøket «11:00».
   if (!aimed || formatTime(aimed) === formatTime(expected)) {
@@ -729,7 +729,7 @@ function TripTimeline({ pattern, est }: { pattern: TripPattern; est?: CardEstima
             </span>
           ) : (
             <span className="flex flex-col items-start gap-1">
-              <span className="inline-flex h-[22px] items-center gap-1 rounded-[3px] bg-foreground text-background px-1.5 text-[13px] font-bold leading-none">
+              <span className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", modeChipClass(leg.mode))}>
                 <ModeIcon mode={leg.mode} className="h-3.5 w-3.5" />
                 {leg.line?.publicCode || modeLabel(leg.mode)}
               </span>
@@ -856,6 +856,10 @@ function ThinDataTip({ transfers }: { transfers: TransferInfo[] }) {
     </InfoTip>
   );
 }
+
+/** Under dette får reisekortet flagget «Knapt bytte» (samme grense som
+ *  «Byttet ryker ca. N av 10 dager» i transferWords). */
+const KNAPT_BYTTE_BELOW = 0.9;
 
 /** Overgangsrisiko i vanlige ord — brukes i enkel visning i stedet for prosent. */
 function transferWords(p: number): { text: string; tone: "good" | "warn" | "bad" } {
@@ -1099,7 +1103,7 @@ function EstLegTime({ est, expected, aimed, strong = false }: {
   const shown = formatTime(est.iso);
   return (
     <span className="flex flex-col items-start" data-est-time={shown}>
-      <span className={cn("font-mono leading-tight tabular-nums whitespace-nowrap", strong ? "text-[15px] font-bold" : "text-[13px]")}
+      <span className={cn("font-mono leading-tight tabular-nums whitespace-nowrap", strong ? "text-[15px] font-semibold" : "text-[13px]")}
         aria-label={`anslått ${shown}`}>
         <span className="font-sans font-normal">~</span>{shown}
       </span>
@@ -1879,6 +1883,7 @@ function StopSearch({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = useId();
   // Favoritter/nylige leses ved åpning (ikke ved hver tast) — de endres bare
   // som følge av brukerens egne klikk, som vi selv oppdaterer state for.
   const [favorites, setFavorites] = useState<StopSearchResult[]>([]);
@@ -1968,14 +1973,16 @@ function StopSearch({
 
   return (
     <div className="relative">
-      <label className="text-xs font-medium text-muted-foreground mb-1 block">{label}</label>
+      {/* Etiketten står inne i feltet, som hos Entur og Ruter (Emilie 8.12:
+          små etiketter over feltene så KI-genererte ut). */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        <label htmlFor={inputId} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">{label}</label>
         <Input
+          id={inputId}
           ref={inputRef}
           value={query}
-          placeholder="Stoppested eller adresse..."
-          className="pl-9"
+          placeholder="Stoppested eller adresse"
+          className="h-12 pl-12 pr-12 md:pr-3 text-base md:text-base"
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
@@ -3268,7 +3275,7 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
   const at = (iso: string) => formatTime(iso);
 
   const chip = (leg: TripLeg) => (
-    <span className="inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-[3px] bg-foreground px-1 text-[12px] font-bold leading-none text-background">
+    <span className={cn("inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded px-1 text-[12px] font-bold leading-none", modeChipClass(leg.mode))}>
       <ModeIcon mode={leg.mode} className="h-3 w-3" />
       {leg.line?.publicCode || modeLabel(leg.mode)}
     </span>
@@ -3337,7 +3344,7 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
           body: (
             <>
               {line(<>
-                <span className="font-mono text-[13px] font-bold tabular-nums">{at(leg.expectedStartTime)}</span>
+                <span className="font-mono text-[13px] font-semibold tabular-nums">{at(leg.expectedStartTime)}</span>
                 {chip(leg)}
               </>)}
               {line(<span className="truncate text-muted-foreground">
@@ -3381,7 +3388,7 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
       above: step.isWalk || endWalkMin >= 3 ? "dotted" : "solid",
       body: (
         <>
-          {line(<span className="font-mono text-[15px] font-bold tabular-nums">{at(step.pattern.expectedEndTime)}</span>)}
+          {line(<span className="font-mono text-[15px] font-semibold tabular-nums">{at(step.pattern.expectedEndTime)}</span>)}
           {line(<span className="truncate text-muted-foreground">
             {deltaMin > 0 ? `${deltaMin} min senere` : deltaMin < 0 ? `${-deltaMin} min tidligere` : "samme tid"}
           </span>)}
@@ -4543,10 +4550,15 @@ function TripCard({
                     </TipBadge>
                   )}
                   {n != null && !estimatedTimes.p80Pending && <ThinDataTip transfers={transferAnalysis.transfers} />}
-                  {/* Høyst én kort merknad i tillegg til tallet. */}
+                  {/* Høyst én kort merknad i tillegg til tallet. Knappe bytter
+                      får et lite flagg som Enturs «Kort byttetid» (Emilie
+                      8.12) — tallene står bak poengsummen og i det åpne kortet. */}
                   {n != null && !estimatedTimes.p80Pending && duckStats && (
-                    likelyMiss && planBInfo ? (
-                      <span className="text-amber-900 dark:text-amber-300">Byttet ryker ofte – regn med {t(planBInfo.arrMs)}</span>
+                    likelyMiss || (pMake != null && pMake < KNAPT_BYTTE_BELOW) ? (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap font-semibold text-foreground">
+                        <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden />
+                        Knapt bytte
+                      </span>
                     ) : estimatedTimes.pMakeAll == null && transferAnalysis.hasTransfers && gapMap ? (
                       <span className={missCls}>Mangler data om byttet</span>
                     ) : otherMissing.length > 0 ? (
@@ -4567,7 +4579,7 @@ function TripCard({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex flex-col items-start">
-              <span className="text-lg font-bold font-mono">
+              <span className="text-lg font-semibold font-mono">
                 {formatTime(pattern.expectedStartTime)}
               </span>
               {estimatedTimes.estDeparture && (
@@ -4583,7 +4595,7 @@ function TripCard({
             </div>
             <ArrowRight className="h-4 w-4 text-muted-foreground" />
             <div className="flex flex-col items-start">
-              <span className="text-lg font-bold font-mono">
+              <span className="text-lg font-semibold font-mono">
                 {formatTime(pattern.expectedEndTime)}
               </span>
               {estimatedTimes.estArrival && (
@@ -4705,7 +4717,7 @@ function TripCard({
               {leg.mode === "foot" ? (
                 <span className="text-xs text-muted-foreground">{modeLabel(leg.mode)}</span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-[3px] bg-foreground text-background px-1.5 py-0.5 text-xs font-bold leading-none">
+                <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-bold leading-none", modeChipClass(leg.mode))}>
                   <ModeIcon mode={leg.mode} className="h-3 w-3" />
                   {leg.line?.publicCode ? `${leg.line.publicCode}` : modeLabel(leg.mode)}
                 </span>
@@ -4977,7 +4989,7 @@ function TripCard({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[3px] bg-foreground px-1.5 text-[13px] font-bold leading-none text-background disabled:cursor-default"
+                        className={cn("inline-flex h-[24px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none disabled:cursor-default", modeChipClass(leg.mode))}
                         disabled={!leg.serviceJourney?.id}
                         aria-expanded={journeyOpen}
                         title="Vis hele avgangen (alle stopp) med forsinkelsestall"
@@ -5452,6 +5464,8 @@ export default function TripPlanner() {
   const [recentTrips, setRecentTrips] = useState<RecentTrip[]>(() => getRecentTrips());
   const [tripPatterns, setTripPatterns] = useState<TripPattern[]>([]);
   const [showFilters, setShowFilters] = useState(false);
+  const [showWhen, setShowWhen] = useState(false);
+  const [editSearch, setEditSearch] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // Entur-paginering: cursors for "tidligere avganger" / "senere avganger".
   const [pageCursors, setPageCursors] = useState<{ prev: string | null; next: string | null }>({
@@ -6450,20 +6464,66 @@ export default function TripPlanner() {
 
   const canSearch = fromStop != null && toStop != null && selectedModes.length > 0;
 
+  // Søkeskjemaet (stil «Lesbar»): tidsknappens tekst, valg av «Fremme kl.»
+  // og selve søket. Skjemaet krymper til én linje når det står svar.
+  const whenLabel = (() => {
+    const today = todayISO();
+    if (!arriveBy && departDate === today && departTime === roundedNow()) return "Dra nå";
+    const t = new Date();
+    t.setDate(t.getDate() + 1);
+    const tomorrow = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    const day = departDate === today ? ""
+      : departDate === tomorrow ? " i morgen"
+      : " " + new Date(`${departDate}T12:00`).toLocaleDateString("nb-NO", { weekday: "short", day: "numeric", month: "short" });
+    return `${arriveBy ? "Fremme kl." : "Dra kl."} ${departTime}${day}`;
+  })();
+
+  function chooseArriveBy(toArrive: boolean) {
+    // «Fremme kl. nå» gir ingen mening — skyv fristen en time fram når tiden
+    // står på (omtrent) nå.
+    if (toArrive && !arriveBy && departDate === todayISO()) {
+      const [h, m] = departTime.split(":").map(Number);
+      const now = new Date();
+      if (h * 60 + m <= now.getHours() * 60 + now.getMinutes() + 15) {
+        const t = new Date(now.getTime() + 60 * 60000);
+        t.setMinutes(Math.ceil(t.getMinutes() / 5) * 5, 0, 0);
+        if (t.getDate() === now.getDate()) {
+          setDepartTime(`${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`);
+        }
+      }
+    }
+    setArriveBy(toArrive);
+  }
+
+  function runSearch() {
+    // Lagre søket i URL-en (for refresh/deling og for at det består om man
+    // navigerer bort og tilbake) før søket kjøres.
+    if (fromStop && toStop) {
+      const params = new URLSearchParams();
+      params.set("from", encodeStopForUrl(fromStop));
+      params.set("to", encodeStopForUrl(toStop));
+      params.set("date", departDate);
+      params.set("time", departTime);
+      if (arriveBy) params.set("arriveBy", "1");
+      navigate(`${location}?${params.toString()}`, { replace: true });
+    }
+    setEditSearch(false);
+    setShowWhen(false);
+    tripMutation.mutate(undefined);
+  }
+
+  const searchCollapsed = tripPatterns.length > 0 && !editSearch && !showFilters
+    && !tripMutation.isError && fromStop != null && toStop != null;
+
   return (
     <Layout>
-      <div className="space-y-6 animate-in fade-in duration-500">
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b-2 border-foreground pb-3">
-          <div className="min-w-0 mr-auto">
-            <h2 className="text-[2rem] leading-none font-extrabold tracking-[-0.03em]">
-              {simple ? "Når må jeg dra?" : "Reiseplanlegger"}
-            </h2>
-            <p className="text-muted-foreground mt-2 max-w-prose text-[15px]">
-              {simple
-                ? "Vi har sett hvordan hver avgang faktisk gikk de siste 30 dagene. Si når du må være fremme, så sier vi når du bør gå."
-                : "Planlegg reisen din og se historiske forsinkelsesdata for hvert stopp."}
-            </p>
-          </div>
+      <div className="space-y-4 animate-in fade-in duration-500">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {/* Overskrift uten forklarende ingress (Emilie 8.12). Hvordan vi
+              regner står som én linje under reiseforslagene. */}
+          <h2 className="mr-auto text-[28px] md:text-[34px] leading-tight font-extrabold tracking-[-0.01em] text-fjord">
+            {simple ? "Forsinket i dag også?" : "Reiseplanlegger"}
+          </h2>
           <button
             type="button"
             className="text-sm font-medium underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground"
@@ -6503,170 +6563,136 @@ export default function TripPlanner() {
           />
         )}
 
-        {/* Search form */}
-        <Card>
-          <CardContent className="pt-6 space-y-4">
-            {/* From / Swap / To / Button */}
-            <div className="grid gap-4 md:grid-cols-[1fr_auto_1fr_auto] items-end">
-              <StopSearch label="Fra" value={fromStop} onSelect={(s) => { setFromStop(s); setFromQuery(s.stopName); }} externalQuery={fromQuery} focusHint={toStop} />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 self-end"
-                onClick={swapDirection}
-                title="Bytt retning"
-              >
-                <ArrowUpDown className="h-4 w-4" />
-              </Button>
-              <StopSearch label="Til" value={toStop} onSelect={(s) => { setToStop(s); setToQuery(s.stopName); }} externalQuery={toQuery} focusHint={fromStop} />
-              <div className="flex items-end">
-                <Button
-                  onClick={() => {
-                    // Lagre søket i URL-en (for refresh/deling og for at det
-                    // består om man navigerer bort og tilbake) før søket kjøres.
-                    if (fromStop && toStop) {
-                      const params = new URLSearchParams();
-                      params.set("from", encodeStopForUrl(fromStop));
-                      params.set("to", encodeStopForUrl(toStop));
-                      params.set("date", departDate);
-                      params.set("time", departTime);
-                      if (arriveBy) params.set("arriveBy", "1");
-                      navigate(`${location}?${params.toString()}`, { replace: true });
-                    }
-                    tripMutation.mutate(undefined);
-                  }}
-                  disabled={!canSearch || tripMutation.isPending}
-                  className="w-full md:w-auto"
-                >
-                  {tripMutation.isPending ? "Leter..." : "Finn reise"}
-                </Button>
+        {/* Søkeskjemaet (Emilie 8.12, stil «Lesbar»): bygget som hos Entur,
+            Ruter og Citymapper — bare Fra og Til synes, med etiketten inne i
+            feltet; tiden er ÉN knapp som åpner valgene; «Viktig avtale» er én
+            avkrysning i samme størrelse som resten. Etter søket krymper
+            skjemaet til én linje med «Endre». */}
+        {searchCollapsed ? (
+          <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[16px] font-bold">
+                {fromStop?.stopName} <span className="font-normal text-muted-foreground">→</span> {toStop?.stopName}
+              </div>
+              <div className="text-sm text-muted-foreground">
+                {whenLabel}{simple && certainty === "high" ? " · viktig avtale" : ""}
               </div>
             </div>
+            <button
+              type="button"
+              className="shrink-0 font-medium underline underline-offset-4 decoration-foreground/40 hover:decoration-foreground"
+              onClick={() => setEditSearch(true)}
+            >
+              Endre
+            </button>
+          </div>
+        ) : (
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="relative grid gap-2 md:grid-cols-2 md:gap-12">
+              <StopSearch label="Fra" value={fromStop} onSelect={(s) => { setFromStop(s); setFromQuery(s.stopName); }} externalQuery={fromQuery} focusHint={toStop} />
+              <StopSearch label="Til" value={toStop} onSelect={(s) => { setToStop(s); setToQuery(s.stopName); }} externalQuery={toQuery} focusHint={fromStop} />
+              <button
+                type="button"
+                onClick={swapDirection}
+                title="Bytt retning"
+                aria-label="Bytt retning"
+                className="absolute right-2 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full border-2 bg-card hover:bg-muted md:right-auto md:left-1/2 md:-translate-x-1/2"
+              >
+                <ArrowUpDown className="h-4 w-4 md:rotate-90" />
+              </button>
+            </div>
 
-            {/* Date / Time / Direction */}
-            <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-              <div>
-                <Label className="text-xs text-muted-foreground">Dato</Label>
-                <Input
-                  type="date"
-                  value={departDate}
-                  onChange={(e) => setDepartDate(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div>
-                <Label className="text-xs text-muted-foreground">Tid</Label>
-                <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={showWhen}
+                onClick={() => setShowWhen(!showWhen)}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-md border-2 bg-card px-3 text-[15px]",
+                  showWhen ? "border-foreground" : "border-border hover:bg-muted",
+                )}
+              >
+                <Clock className="h-4 w-4 text-muted-foreground" />
+                {whenLabel}
+              </button>
+              <button
+                type="button"
+                aria-expanded={showFilters}
+                onClick={() => setShowFilters(!showFilters)}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-md border-2 bg-card px-3 text-[15px]",
+                  showFilters ? "border-foreground" : "border-border hover:bg-muted",
+                )}
+              >
+                <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                {showFilters ? "Skjul filtre" : "Filtre"}
+              </button>
+              {/* Enkel visning: hvor sikker vil du være? Styrer bare anbefalingen
+                  (P80 eller P95) — krever ikke nytt søk. */}
+              {simple && (
+                <label className="inline-flex h-10 cursor-pointer items-center gap-2 px-1 text-[15px]">
+                  <Checkbox
+                    className="size-5"
+                    checked={certainty === "high"}
+                    onCheckedChange={(c) => setCertainty(c === true ? "high" : "normal")}
+                  />
+                  Viktig avtale
+                </label>
+              )}
+            </div>
+
+            {showWhen && (
+              <div className="space-y-3 border-t pt-3">
+                <div className="flex gap-5 border-b" role="group" aria-label="Tiden gjelder">
+                  {([["arrive", "Fremme kl."], ["depart", "Dra kl."]] as const).map(([v, label]) => {
+                    const on = (v === "arrive") === arriveBy;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => chooseArriveBy(v === "arrive")}
+                        className={cn(
+                          "-mb-px border-b-2 py-2 text-[15px]",
+                          on ? "border-foreground font-bold" : "border-transparent text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex max-w-md items-center gap-2">
+                  <Input
+                    type="date"
+                    aria-label="Dato"
+                    value={departDate}
+                    onChange={(e) => setDepartDate(e.target.value)}
+                    className="h-11 min-w-0 flex-1 text-base md:text-base"
+                  />
                   <Input
                     type="time"
+                    aria-label="Klokkeslett"
                     value={departTime}
                     onChange={(e) => setDepartTime(e.target.value)}
-                    className="h-9 text-sm min-w-0 flex-1"
+                    className="h-11 w-[7.5rem] text-base md:text-base"
                     step="300"
                   />
                   {/* «Nå» hopper tilbake til dagens dato og klokka nå — nyttig
                       når du har bladd fram i tid og vil tilbake til start. */}
                   <Button
                     variant="secondary"
-                    size="sm"
-                    className="h-9 flex-shrink-0 px-2.5"
+                    className="h-11 shrink-0 px-3"
                     title="Sett dato og tid til nå"
                     onClick={() => {
+                      setArriveBy(false);
                       setDepartDate(todayISO());
                       setDepartTime(roundedNow());
                     }}
                   >
                     Nå
                   </Button>
-                </div>
-              </div>
-              {simple ? (
-                <div className="col-span-2 md:col-span-1">
-                  <Label className="text-xs text-muted-foreground">Tiden gjelder</Label>
-                  <div className="grid grid-cols-2 rounded-md border p-0.5 text-sm h-9" role="group" aria-label="Tiden gjelder">
-                    {([["depart", "Dra kl."], ["arrive", "Fremme kl."]] as const).map(([v, label]) => (
-                      <button
-                        key={v}
-                        type="button"
-                        aria-pressed={(v === "arrive") === arriveBy}
-                        onClick={() => {
-                          const toArrive = v === "arrive";
-                          // «Fremme kl. nå» gir ingen mening — skyv fristen en
-                          // time fram når tiden står på (omtrent) nå.
-                          if (toArrive && !arriveBy && departDate === todayISO()) {
-                            const [h, m] = departTime.split(":").map(Number);
-                            const now = new Date();
-                            if (h * 60 + m <= now.getHours() * 60 + now.getMinutes() + 15) {
-                              const t = new Date(now.getTime() + 60 * 60000);
-                              const mm = Math.ceil(t.getMinutes() / 5) * 5;
-                              t.setMinutes(mm, 0, 0);
-                              if (t.getDate() === now.getDate()) {
-                                setDepartTime(`${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`);
-                              }
-                            }
-                          }
-                          setArriveBy(toArrive);
-                        }}
-                        className={cn("rounded px-2 whitespace-nowrap", (v === "arrive") === arriveBy ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-              <div>
-                <Label className="text-xs text-muted-foreground">Retning</Label>
-                <Select value={arriveBy ? "arrive" : "depart"} onValueChange={(v) => setArriveBy(v === "arrive")}>
-                  <SelectTrigger className="h-9 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="depart">Avgang</SelectItem>
-                    {/* «Ankomst før»: tidspunktet er en frist du skal rekke,
-                        ikke når du ønsker å ankomme. */}
-                    <SelectItem value="arrive">Ankomst før</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              )}
-              <div className="flex items-end">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs gap-1"
-                  onClick={() => setShowFilters(!showFilters)}
-                >
-                  <ArrowDownUp className="h-3 w-3" />
-                  {showFilters ? "Skjul filtre" : "Flere filtre"}
-                </Button>
-              </div>
-            </div>
-
-            {/* Enkel visning: hvor sikker vil du være? Styrer bare anbefalingen
-                (P80 eller P95) — krever ikke nytt søk. */}
-            {simple && (
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Hvor viktig er det å rekke frem?</Label>
-                <div className="grid grid-cols-2 gap-1 rounded-md border p-1 max-w-md" role="group" aria-label="Hvor viktig er det å rekke frem?">
-                  {([
-                    ["normal", "Vanlig dag", "fire av fem dager"],
-                    ["high", "Viktig avtale", "nesten alltid"],
-                  ] as const).map(([v, label, sub]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={certainty === v}
-                      onClick={() => setCertainty(v)}
-                      className={cn(
-                        "rounded px-2 py-1.5 text-sm leading-tight flex flex-col items-center",
-                        certainty === v ? "bg-primary text-primary-foreground" : "hover:bg-muted text-muted-foreground",
-                      )}
-                    >
-                      <span className="font-medium">{label}</span>
-                      <span className="text-[11px] opacity-80">{sub}</span>
-                    </button>
-                  ))}
                 </div>
               </div>
             )}
@@ -6792,6 +6818,17 @@ export default function TripPlanner() {
               </div>
             )}
 
+            {/* «Finn reise» sist, etter tids- og filtervalgene. */}
+            <div className="flex md:justify-end">
+              <Button
+                onClick={runSearch}
+                disabled={!canSearch || tripMutation.isPending}
+                className="h-11 w-full text-base font-bold md:w-auto md:px-10"
+              >
+                {tripMutation.isPending ? "Leter..." : "Finn reise"}
+              </Button>
+            </div>
+
             {tripMutation.isError && (
               <p className="text-destructive text-sm flex items-center gap-1">
                 <AlertTriangle className="h-4 w-4" />
@@ -6800,6 +6837,7 @@ export default function TripPlanner() {
             )}
           </CardContent>
         </Card>
+        )}
 
         {tripMutation.isPending && tripPatterns.length === 0 && (
           <div className="flex justify-center py-8">
@@ -6904,7 +6942,7 @@ export default function TripPlanner() {
                   <p>
                     {ans.kind === "none-in-time"
                       ? best && ans.bestP != null
-                        ? <>Best er kl. {formatTime(best.expectedStartTime)}: fremme i tide {frequencyWords(ans.bestP)}. Prøv en tidligere avgang{certainty === "high" ? ", eller velg «Vanlig dag» hvis litt risiko er greit" : ""}.</>
+                        ? <>Best er kl. {formatTime(best.expectedStartTime)}: fremme i tide {frequencyWords(ans.bestP)}. Prøv en tidligere avgang{certainty === "high" ? ", eller ta bort «Viktig avtale» hvis litt risiko er greit" : ""}.</>
                         : "Prøv en tidligere avgang."
                       : "Alle forslagene står under, med Entur sine rutetider."}
                   </p>

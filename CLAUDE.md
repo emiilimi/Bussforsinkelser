@@ -11,14 +11,17 @@ Nettsted for historisk forsinkelsesstatistikk for bussruter i Norge.
 **Stack**: React 19 + Recharts + Leaflet (frontend), Express 5 + better-sqlite3 + Drizzle ORM (backend), Python pipeline (BigQuery → SQLite).
 **Routing**: wouter (ikke React Router).
 **Styling**: Tailwind CSS 4 + shadcn/ui (Radix-basert).
-**Visuelt uttrykk (2026-11-29)**: varmt papir/blekk (HSL-tokens i
-`client/src/index.css`), én skrift — Schibsted Grotesk — også for
-`font-mono`/tall, liten radius, kort uten skygge. Reiseplanleggeren bruker
-venstrestrek (`border-l-[6px]`) for svar og advarsler, farget prikk foran
-tekst i stedet for fargede merker, og svarte brikker for linjenummer. Ikke
-legg inn nye fargede «pill»-merker, gradienter, skygger eller pynte-ikoner
-(skjold, gnister) — det var det som gjorde siden «AI-generert». Se STATUS.md
-2026-11-29.
+**Visuelt uttrykk (2026-12-08, stil «Lesbar»)**: Atkinson Hyperlegible
+Next — også for `font-mono`/tall; kjølig lys grå bakgrunn, hvite kort, fjordblå
+hovedfarge (`--primary`/`--fjord`: meny, knapper, overskrift), radius 10 px,
+kort uten skygge. Linjebrikker i transportmiddelets farge via `modeChipClass()`
+(`components/mode-icon.tsx`) — ikke svarte brikker. Søkeskjemaet er bygget
+som Entur/Ruter: etikett inne i Fra/Til-feltet, én tidsknapp, «Viktig avtale»
+som avkrysning, én oppsummeringslinje etter søk. Ikke store valgknapper med
+undertekst, små etiketter i versaler over felt, fargede «pill»-merker,
+gradienter, skygger eller pynte-ikoner (skjold, gnister) — det var det som
+gjorde siden «AI-generert». Stilprøvene ligger i `prototypes/stilprover/`.
+Se STATUS.md 2026-12-08 (3).
 **Datahenting**: React Query med `staleTime: Infinity`, `refetchOnWindowFocus: false`, `retry: false`.
 
 ---

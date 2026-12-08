@@ -1,5 +1,5 @@
 import { Link, useLocation, useSearch } from "wouter";
-import { Bus, BarChart3, Clock, Map as MapIcon, Navigation, Timer, BookOpen, Heart, Info, Users, Menu, CalendarDays } from "lucide-react";
+import { Bus, BarChart3, Clock, Map as MapIcon, Navigation, Timer, BookOpen, Info, Users, Menu, CalendarDays } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -50,14 +50,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const activeLabel = navItems.find((i) => i.href === location)?.label ?? "";
 
-  const renderNav = (onNavigate?: () => void) => (
+  // `onDark`: menyen i den fjordblå sidestolpen (desktop). Skuffen på mobil
+  // er lys og bruker de vanlige fargene.
+  const renderNav = (onNavigate?: () => void, onDark = false) => (
     <nav className="flex flex-col gap-1">
       {navItems.map((item) => {
         const isActive = location === item.href;
         return (
           <Fragment key={item.href}>
           {item.section && (
-            <div className="px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <div className={cn("px-3 pt-4 pb-1 text-[12px] font-bold", onDark ? "text-white/60" : "text-muted-foreground")}>
               {item.section}
             </div>
           )}
@@ -66,13 +68,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             href={getRememberedUrl(item.href)}
             onClick={onNavigate}
             className={cn(
-              "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-all duration-200",
-              isActive
-                ? "bg-primary text-primary-foreground shadow-md scale-[1.02]"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              "flex items-center gap-3 px-3 py-2.5 rounded-md text-[15px] font-medium transition-colors",
+              onDark
+                ? isActive
+                  ? "bg-white text-fjord font-bold"
+                  : "text-white/80 hover:bg-white/10 hover:text-white"
+                : isActive
+                  ? "bg-primary text-primary-foreground font-bold"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
-            <item.icon className={cn("w-4 h-4", isActive ? "text-primary-foreground" : "text-muted-foreground")} />
+            <item.icon className="w-4 h-4 shrink-0" />
             {item.label}
           </Link>
           </Fragment>
@@ -84,7 +90,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background font-sans text-foreground flex flex-col">
       <div className="flex-1 flex flex-col md:flex-row w-full">
-        <aside className="w-full md:w-64 border-b md:border-r border-border bg-card/80 md:bg-card/50 backdrop-blur-sm z-50 sticky top-0 md:static">
+        <aside className="w-full md:w-64 bg-fjord text-white z-50 sticky top-0 md:static">
         {/* Mobil: kompakt topplinje + skuffemeny. Tidligere sto alle
             menypunktene som knapper over innholdet, og på en 375 px-skjerm
             dyttet de søkefeltet i reiseplanleggeren ned under folden
@@ -92,15 +98,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="md:hidden flex items-center gap-3 px-3 py-2">
           <Link href={IS_REISE ? "/reise" : "/"} className="shrink-0">
             {IS_REISE ? (
-              <img src="/sen-tur-logo-compact.svg" alt="Sen Tur" className="h-8 w-auto" />
+              <img src="/sen-tur-logo-light.svg" alt="Sen Tur" className="h-8 w-auto" />
             ) : (
-              <span className="font-bold text-primary">bussforsinkelser</span>
+              <span className="font-bold">bussforsinkelser</span>
             )}
           </Link>
-          <span className="flex-1 truncate text-sm font-medium text-muted-foreground text-right">{activeLabel}</span>
+          <span className="flex-1 truncate text-sm font-medium text-white/75 text-right">{activeLabel}</span>
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
-              <Button variant="outline" size="sm" className="shrink-0 gap-1.5" aria-label="Åpne meny">
+              <Button variant="outline" size="sm" className="shrink-0 gap-1.5 border-white/50 bg-transparent text-white hover:bg-white/10 hover:text-white" aria-label="Åpne meny">
                 <Menu className="h-4 w-4" />
                 Meny
               </Button>
@@ -116,8 +122,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="hidden md:flex p-4 md:sticky md:top-0 flex-col gap-6">
           {IS_REISE ? (
             <div className="px-2 py-1">
-              <img src="/sen-tur-logo-compact.svg" alt="Sen Tur" className="h-12 md:h-14 w-auto" />
-              <p className="text-[10px] text-muted-foreground mt-1 leading-snug max-w-[200px]">
+              <img src="/sen-tur-logo-light.svg" alt="Sen Tur" className="h-12 md:h-14 w-auto" />
+              <p className="text-[12px] text-white/70 mt-1 leading-snug max-w-[200px]">
                 for deg som vil vite når du faktisk kommer frem
               </p>
             </div>
@@ -139,13 +145,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Operatørvelgeren ligger nå øverst på sidene som filtrerer på
               operatør (se components/region-selector.tsx) — ikke i sidemenyen. */}
-          {renderNav()}
+          {renderNav(undefined, true)}
 
           <div className="mt-auto hidden md:block px-2 space-y-3">
             {/* Freshness gjelder analyse-DB-en — irrelevant for live reise-siten. */}
             {!IS_REISE && <FreshnessBadge />}
 
-            <div className="p-3 rounded-lg bg-muted/50 border border-border text-[9px] text-muted-foreground space-y-1.5">
+            <div className="p-3 rounded-lg bg-card text-[11px] leading-snug text-muted-foreground space-y-1.5">
               <a href="https://entur.no" target="_blank" rel="noopener noreferrer" className="inline-block hover:opacity-80 transition-opacity">
                 <img src="/entur-logo.svg" alt="Entur" className="h-12 w-auto" />
               </a>
@@ -180,7 +186,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </div>
 
       {IS_REISE && (
-        <footer className="border-t border-border bg-card/30 py-2.5 px-4 md:px-8">
+        <footer className="border-t border-border bg-card py-3 px-4 md:px-8">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted-foreground text-center">
             <span>Laget av Emilie Moldestad og Claude.</span>
             <Link href="/om" className="underline hover:text-foreground">
@@ -191,9 +197,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               href="https://gieffektivt.no/innsamling/til-effektiv-bistand"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-0.5 font-medium hover:bg-primary/15 transition-colors"
+              className="font-medium text-foreground underline underline-offset-2 hover:decoration-2"
             >
-              <Heart className="w-3 h-3" />
               Støtt effektiv bistand
             </a>
           </div>

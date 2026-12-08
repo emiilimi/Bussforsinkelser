@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Search, Clock, AlertCircle, Loader2, Star, MapPin } from "lucide-react";
-import { ModeIcon } from "@/components/mode-icon";
+import { ModeIcon, modeChipClass } from "@/components/mode-icon";
 import { DepartingLoadBadge } from "@/components/crowd-badge";
 import { SectionLabel, StopRow, FavoriteToggle } from "@/components/stop-picker";
 import {
@@ -1048,11 +1048,11 @@ export default function Departures() {
                         {fmtHM(displayTime(d, mode))}
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <div className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", modeChipClass(d.transportMode))}>
                         <ModeIcon mode={d.transportMode} size={14} />
                         {d.lineRef ? (
                           <span
-                            className="font-mono text-sm hover:underline hover:text-foreground cursor-pointer"
+                            className="font-mono hover:underline cursor-pointer"
                             title="Se linjeanalyse for denne linjen"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1062,7 +1062,7 @@ export default function Departures() {
                             {lineNum}
                           </span>
                         ) : (
-                          <span className="font-mono text-sm">{lineNum}</span>
+                          <span className="font-mono">{lineNum}</span>
                         )}
                       </div>
 

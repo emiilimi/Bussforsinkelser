@@ -52,47 +52,68 @@
   --color-sidebar-border: hsl(var(--sidebar-border));
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
-  /* Schibsted Grotesk: norsk avisgrotesk (Schibsted), lesbar i små størrelser.
-     Klokkeslett bruker samme skrift med tabelltall (se .font-mono under) —
-     ikke en maskinskrift; det er en rutetabell, ikke en terminal. */
-  --font-sans: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  
-  --radius: 0.3rem;
+  /* «Lesbar» (Emilie 8.12, stil D): Atkinson Hyperlegible Next — laget av
+     Braille Institute så ingen bokstav eller siffer kan forveksles (1/l/I,
+     0/O). Klokkeslett bruker samme skrift med tabelltall (se .font-mono
+     under) — ikke en maskinskrift; det er en rutetabell, ikke en terminal. */
+  --font-sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Linjebrikker i transportmiddelets farge — farge som betyr noe, ikke
+     pynt. Se modeChipClass() i components/mode-icon.tsx. */
+  --color-mode-bus: hsl(var(--mode-bus));
+  --color-mode-metro: hsl(var(--mode-metro));
+  --color-mode-tram: hsl(var(--mode-tram));
+  --color-mode-rail: hsl(var(--mode-rail));
+  --color-mode-water: hsl(var(--mode-water));
+  --color-mode-air: hsl(var(--mode-air));
+  --color-mode-other: hsl(var(--mode-other));
+  --color-fjord: hsl(var(--fjord));
+
+  --radius: 0.625rem;
 }
 
 :root {
-  /* Papir og blekk (2026-11-29): varm, svakt gul papirhvit og nesten svart
-     blekk med samme varme stikk — ikke shadcn sin kalde skifergrå. */
-  --background: 40 20% 97%;
-  --foreground: 30 10% 9%;
+  /* «Lesbar» (2026-12-08): kjølig, lys grå bakgrunn, hvite kort, blått
+     blekk og en dyp fjordblå som hovedfarge (menyen, knapper, valgt). */
+  --background: 160 10% 94%;
+  --foreground: 206 37% 12%;
 
-  --card: 40 30% 99%;
-  --card-foreground: 30 10% 9%;
+  --card: 0 0% 100%;
+  --card-foreground: 206 37% 12%;
 
-  --popover: 40 30% 99%;
-  --popover-foreground: 30 10% 9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 206 37% 12%;
 
-  --primary: 30 10% 9%;
-  --primary-foreground: 40 30% 98%;
+  --primary: 203 62% 20%;
+  --primary-foreground: 0 0% 100%;
 
-  --secondary: 38 16% 92%;
-  --secondary-foreground: 30 10% 9%;
+  --secondary: 200 14% 91%;
+  --secondary-foreground: 206 37% 12%;
 
-  --muted: 38 16% 92%;
-  --muted-foreground: 30 6% 38%;
+  --muted: 200 14% 91%;
+  --muted-foreground: 207 14% 37%;
 
-  --accent: 38 16% 92%;
-  --accent-foreground: 30 10% 9%;
+  --accent: 200 14% 91%;
+  --accent-foreground: 206 37% 12%;
 
-  --destructive: 4 72% 45%;
-  --destructive-foreground: 40 30% 98%;
+  --destructive: 356 70% 41%;
+  --destructive-foreground: 0 0% 100%;
 
-  --border: 36 12% 84%;
-  --input: 36 12% 80%;
-  --ring: 30 10% 9%;
+  --border: 198 13% 85%;
+  --input: 198 13% 78%;
+  --ring: 203 62% 20%;
 
-  --radius: 0.3rem;
+  --fjord: 203 62% 20%;
+  --mode-bus: 356 70% 41%;
+  --mode-metro: 22 86% 40%;
+  --mode-tram: 207 70% 41%;
+  --mode-rail: 232 45% 36%;
+  --mode-water: 189 85% 27%;
+  --mode-air: 263 43% 45%;
+  --mode-other: 207 14% 37%;
+
+  --radius: 0.625rem;
 
   --chart-1: 12 76% 61%;
   --chart-2: 173 58% 39%;
@@ -111,33 +132,42 @@
 }
 
 .dark {
-  --background: 30 8% 8%;
-  --foreground: 40 20% 93%;
+  --background: 206 30% 8%;
+  --foreground: 200 20% 93%;
 
-  --card: 30 7% 11%;
-  --card-foreground: 40 20% 93%;
+  --card: 206 28% 11%;
+  --card-foreground: 200 20% 93%;
 
-  --popover: 30 7% 11%;
-  --popover-foreground: 40 20% 93%;
+  --popover: 206 28% 11%;
+  --popover-foreground: 200 20% 93%;
 
-  --primary: 40 20% 93%;
-  --primary-foreground: 30 10% 9%;
+  --primary: 200 20% 93%;
+  --primary-foreground: 206 37% 12%;
 
-  --secondary: 30 6% 17%;
-  --secondary-foreground: 40 20% 93%;
+  --secondary: 206 20% 17%;
+  --secondary-foreground: 200 20% 93%;
 
-  --muted: 30 6% 17%;
-  --muted-foreground: 36 8% 64%;
+  --muted: 206 20% 17%;
+  --muted-foreground: 200 10% 66%;
 
-  --accent: 30 6% 17%;
-  --accent-foreground: 40 20% 93%;
+  --accent: 206 20% 17%;
+  --accent-foreground: 200 20% 93%;
 
-  --destructive: 4 62% 42%;
-  --destructive-foreground: 40 20% 93%;
+  --destructive: 356 62% 46%;
+  --destructive-foreground: 200 20% 93%;
 
-  --border: 30 6% 22%;
-  --input: 30 6% 26%;
-  --ring: 40 20% 80%;
+  --border: 206 18% 22%;
+  --input: 206 18% 26%;
+  --ring: 200 20% 80%;
+
+  --fjord: 203 50% 16%;
+  --mode-bus: 356 62% 46%;
+  --mode-metro: 22 80% 45%;
+  --mode-tram: 207 62% 48%;
+  --mode-rail: 232 45% 50%;
+  --mode-water: 189 70% 34%;
+  --mode-air: 263 43% 55%;
+  --mode-other: 207 12% 45%;
   
   --chart-1: 220 70% 50%;
   --chart-2: 160 60% 45%;
@@ -248,5 +278,4 @@
    en kolonne må stå rett (`tabular-nums` i klassen). */
 .font-mono {
   font-variant-numeric: lining-nums;
-  letter-spacing: -0.01em;
 }
