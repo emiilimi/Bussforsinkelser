@@ -118,7 +118,8 @@ b { font-weight: 600; }
 .card-actions { display: flex; gap: 8px; margin-top: 14px; }
 .card-actions button { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 12px; font-size: 13px; }
 
-.warn-note { border-left: 6px solid var(--warn); background: var(--surface); padding: 10px 14px; font-size: 14px; }
+.flagw { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.flagw svg { width: 14px; height: 14px; color: var(--warn); }
 
 /* ── Statistikk ────────────────────────────────────────── */
 .divider { margin: 40px 0 20px; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }

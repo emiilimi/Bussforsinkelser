@@ -43,8 +43,6 @@ body { font-size: 16px; }
 .tl .rail { width: 2px; }
 .tl .node { width: 9px; height: 9px; border-width: 1.5px; margin-top: 6px; }
 .card-actions button { background: var(--surface); }
-.warn-note { margin-top: 14px; background: none; border-left: 3px solid var(--warn); font-size: 15px; }
-.warn-note b { font-family: var(--font-head); }
 .divider::before, .divider::after { border-top: 1px solid var(--ink); }
 .divider { color: var(--ink); }
 .stats-head { border-top: 3px double var(--ink); padding-top: 14px; }

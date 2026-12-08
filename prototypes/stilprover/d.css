@@ -44,7 +44,6 @@ body { font-size: 16px; }
 .tl li > div b { font-size: 16px; }
 .quay, .sub, .xfer-box { font-size: 14px; }
 .card-actions button { border-width: 2px; font-weight: 700; font-size: 14px; padding: 8px 14px; }
-.warn-note { border-radius: var(--radius); border-left: 6px solid var(--warn); }
 .kpis { gap: 10px; background: none; border: 0; }
 .kpis > div { border-radius: var(--radius); border: 1px solid var(--line); }
 .kpis dd { font-size: 28px; font-weight: 800; color: var(--fjord); }

@@ -42,7 +42,6 @@
 .verdict { border-top: 1px solid var(--ink); }
 .dot { border-radius: 0; }
 .card-actions button { border-color: var(--ink); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; font-weight: 600; }
-.warn-note { border-left-color: var(--signal); border: 1px solid var(--ink); border-left: 8px solid var(--signal); }
 .divider::before, .divider::after { border-top: 3px solid var(--ink); }
 .divider { color: var(--ink); font-weight: 700; }
 .kpis { background: var(--ink); border: 2px solid var(--ink); gap: 2px; }

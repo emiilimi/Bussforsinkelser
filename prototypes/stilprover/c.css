@@ -36,7 +36,6 @@ body { font-size: 14px; }
 .pill, .check { height: 32px; font-size: 13.5px; }
 .tabs button { font-size: 13.5px; }
 .go { font-weight: 500; }
-.warn-note { border-radius: var(--radius); border: 1px solid var(--line); border-left: 4px solid var(--warn); font-size: 13px; }
 .kpis dd { font-family: var(--font-num); font-size: 21px; font-weight: 500; letter-spacing: -0.02em; }
 .kpis { gap: 1px; }
 #bars .bar { fill: #3b434c; opacity: 1; }
