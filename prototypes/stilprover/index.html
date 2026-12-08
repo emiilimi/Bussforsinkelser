@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stilprøver — Sen Tur</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #e7e7e4; color: #111; }
+  header { padding: 18px 24px 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  header p { margin: 0; color: #555; max-width: 80ch; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .bar button { font: inherit; border: 1px solid #999; background: #fff; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+  .bar button.on { background: #111; color: #fff; border-color: #111; }
+  .grid { display: flex; gap: 20px; padding: 16px 24px 40px; overflow-x: auto; align-items: flex-start; }
+  .col { flex: none; width: var(--w, 375px); }
+  .col h2 { font-size: 15px; margin: 0; }
+  .col .why { margin: 4px 0 8px; color: #444; font-size: 13px; min-height: 5.8em; }
+  .col a { font-size: 12px; color: #333; }
+  iframe { width: 100%; border: 1px solid #bbb; background: #fff; display: block; height: 2400px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sen Tur — fire stilretninger</h1>
+  <p>Samme innhold i alle: søkeskjemaet, et åpent reisekort med tidslinje, et lukket kort, en advarsel og et stykke fra Linjeanalyse. «I dag» er dagens uttrykk til sammenlikning. Rull sidelengs for å se alle.</p>
+  <div class="bar">
+    Bredde:
+    <button data-w="375" class="on">Mobil 375</button>
+    <button data-w="1100">Desktop 1100</button>
+  </div>
+</header>
+<div class="grid" id="grid"></div>
+<script>
+  const STILER = [
+    ["naa", "I dag", "Papir og blekk, Schibsted Grotesk også i klokkeslett (fet, 15 px)."],
+    ["a", "A — Rutetabell", "Skiltgrafikk fra perrongen: hvitt, svart og ett gult signal. Archivo — smal og fet i overskrifter, normal bredde i klokkeslett (14 px). Rette hjørner, tykke streker."],
+    ["b", "B — Avis", "Redaksjonell, nærmest dagens papir: Source Serif i overskrifter og klokkeslett, Source Sans i tekst, hårstreker i stedet for bokser, én dyp avisrød."],
+    ["c", "C — Instrument", "Kjølig og tett: Geist i tekst, Geist Mono i alle tall og klokkeslett (12,5–13 px, står rett under hverandre). Sidemeny som i dag, nesten ingen farge."],
+    ["d", "D — Lesbar", "For holdeplassen i regnet: Atkinson Hyperlegible Next, store trykkflater, fjordblå topp og linjebrikker i transportmiddelets farge."],
+  ];
+  const grid = document.getElementById("grid");
+  for (const [id, navn, why] of STILER) {
+    grid.insertAdjacentHTML("beforeend",
+      `<div class="col"><h2>${navn}</h2><p class="why">${why}</p>
+       <iframe id="f-${id}" src="prove.html?stil=${id}" title="${navn}"></iframe>
+       <a href="prove.html?stil=${id}" target="_blank">Åpne alene</a></div>`);
+  }
+  addEventListener("message", (e) => {
+    const f = document.getElementById("f-" + e.data?.stil);
+    if (f && e.data.h) f.style.height = e.data.h + 2 + "px";
+  });
+  for (const b of document.querySelectorAll(".bar button")) {
+    b.onclick = () => {
+      document.querySelectorAll(".bar button").forEach((x) => x.classList.toggle("on", x === b));
+      grid.style.setProperty("--w", b.dataset.w + "px");
+    };
+  }
+</script>
+</body>
+</html>

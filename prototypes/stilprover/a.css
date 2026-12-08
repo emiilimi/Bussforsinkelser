@@ -1,0 +1,59 @@
+/* A — Rutetabell. Skiltgrafikk fra stasjoner og perronger: hvitt, svart og
+   ett gult signal. Archivo (variabel bredde) — smal og fet i overskrifter,
+   normal bredde og halvfet i klokkeslett. Rette hjørner, tykke streker. */
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap");
+
+:root {
+  --bg: #ffffff; --surface: #ffffff; --ink: #0d0d0d; --muted: #5c5c5c;
+  --line: #d6d6d6; --line-strong: #0d0d0d;
+  --accent: #0d0d0d; --accent-ink: #ffffff; --signal: #ffcc00;
+  --ok: #138a4a; --warn: #e0a100; --bad: #d1291b;
+  --chip-bg: #0d0d0d; --chip-ink: #fff; --chip-radius: 0;
+  --font-text: "Archivo", system-ui, sans-serif; --font-head: "Archivo", sans-serif; --font-num: "Archivo", sans-serif;
+  --num-weight: 600;
+  --t-strip: 14px; --t-strip-minor: 12px; --t-tl: 13px; --t-tl-minor: 12px;
+  --radius: 0; --card-border: 1px solid var(--line); --card-open-border: 2px solid var(--ink);
+  --h1: 34px; --h1-weight: 800; --h1-tracking: -0.01em;
+  --label-size: 11px; --label-weight: 600; --label-transform: uppercase; --label-tracking: 0.07em;
+}
+.intro h1, .stats-head h2, .brand { font-stretch: 72%; }
+.intro h1 { text-transform: uppercase; }
+.brand { font-size: 22px; font-weight: 800; text-transform: uppercase; letter-spacing: .01em; display: inline-flex; align-items: center; gap: 8px; }
+.brand::before { content: ""; width: 14px; height: 14px; background: var(--signal); outline: 2px solid var(--ink); }
+.top { border-bottom: 3px solid var(--ink); }
+.search { border: 0; border-top: 3px solid var(--ink); padding: 14px 0 0; background: none; }
+.input { border: 1px solid var(--ink); }
+.seg { border: 1px solid var(--ink); padding: 0; gap: 0; }
+.seg button { border-radius: 0; }
+.seg button + button { border-left: 1px solid var(--ink); }
+.seg button.on { background: var(--signal); color: var(--ink); font-weight: 600; }
+.swap { border-radius: 0; border-color: var(--ink); }
+.go { text-transform: uppercase; letter-spacing: .06em; font-stretch: 85%; font-weight: 700; }
+
+.chip .mi { display: none; }
+.chip { min-width: 26px; justify-content: center; font-size: 14px; font-weight: 800; }
+.trip { padding: 14px 16px; }
+.trip-head .leave { text-transform: uppercase; font-size: 11px; letter-spacing: .07em; font-weight: 600; }
+.trip-head .leave time { font-size: 14px; letter-spacing: 0; margin-left: 4px; }
+.leg::before { border-top: 3px solid var(--ink); top: 10px; }
+.tl .node { border-radius: 0; border-width: 3px; }
+.tl .node.end { background: var(--signal); }
+.tl .rail { width: 5px; }
+.verdict { border-top: 1px solid var(--ink); }
+.dot { border-radius: 0; }
+.card-actions button { border-color: var(--ink); text-transform: uppercase; font-size: 11px; letter-spacing: .06em; font-weight: 600; }
+.warn-note { border-left-color: var(--signal); border: 1px solid var(--ink); border-left: 8px solid var(--signal); }
+.divider::before, .divider::after { border-top: 3px solid var(--ink); }
+.divider { color: var(--ink); font-weight: 700; }
+.kpis { background: var(--ink); border: 2px solid var(--ink); gap: 2px; }
+.kpis dd { font-size: 30px; font-stretch: 80%; font-weight: 700; }
+.chart, .worst { border: 0; border-top: 3px solid var(--ink); padding: 12px 0; }
+.chart figcaption, .worst h3 { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+#bars .bar { opacity: 1; }
+#bars .bar.peak { fill: var(--signal); stroke: var(--ink); stroke-width: 1.5; }
+.worst td { border-top-color: var(--ink); }
+@media (min-width: 900px) {
+  .nav { text-transform: uppercase; font-size: 12px; letter-spacing: .07em; font-weight: 600; }
+  .nav a.on { box-shadow: inset 0 -3px var(--signal); padding-bottom: 2px; }
+  .intro h1 { font-size: 46px; }
+}

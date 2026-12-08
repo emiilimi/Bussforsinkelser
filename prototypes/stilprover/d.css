@@ -1,0 +1,60 @@
+/* D — Lesbar. Laget for å leses på en holdeplass i regnet: Atkinson
+   Hyperlegible Next (Braille Institute; hver bokstav og siffer er laget for
+   ikke å forveksles), større trykkflater, en dyp fjordblå topp, og
+   linjebrikker i transportmiddelets farge — farge som betyr noe, ikke pynt. */
+@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@300..800&family=Atkinson+Hyperlegible+Mono:wght@400..700&display=swap");
+
+:root {
+  --bg: #eef1f0; --surface: #ffffff; --ink: #14212b; --muted: #556470;
+  --line: #d3dadd; --line-strong: #14212b;
+  --fjord: #133a52; --accent: #133a52; --accent-ink: #ffffff;
+  --metro: #c4510f; --bus: #b3202a; --tram: #1f6fb2;
+  --ok: #1d7a46; --warn: #b26a00; --bad: #b3202a;
+  --chip-bg: var(--metro); --chip-ink: #fff; --chip-radius: 6px;
+  --font-text: "Atkinson Hyperlegible Next", system-ui, sans-serif; --font-head: "Atkinson Hyperlegible Next", sans-serif; --font-num: "Atkinson Hyperlegible Next", sans-serif;
+  --num-weight: 700;
+  --t-strip: 15px; --t-strip-minor: 13px; --t-tl: 14px; --t-tl-minor: 13px;
+  --radius: 10px; --card-border: 1px solid var(--line); --card-open-border: 2px solid var(--fjord);
+  --h1: 28px; --h1-weight: 800; --h1-tracking: -0.01em;
+  --label-size: 13px; --label-weight: 700;
+  --input-h: 50px; --pad: 16px;
+}
+body { font-size: 16px; }
+.top { background: var(--fjord); border-bottom: 0; color: #fff; padding: 14px var(--pad); }
+.brand { color: #fff; font-weight: 800; font-size: 21px; }
+.menu { color: #fff; border-color: rgba(255,255,255,.4); }
+.intro h1 { color: var(--fjord); }
+.search { border: 0; }
+.field label { color: var(--ink); }
+.input { border: 2px solid var(--line); font-size: 17px; }
+.seg { border: 2px solid var(--line); }
+.seg button { font-size: 15px; }
+.go { font-size: 17px; font-weight: 700; }
+.chip { height: 26px; font-size: 15px; padding: 0 8px; gap: 4px; }
+.chip .mi { width: 16px; height: 16px; }
+.leg::before { top: 12px; border-top: 4px solid var(--metro); opacity: .35; }
+.trip { border-radius: var(--radius); }
+.trip-head .leave time { font-size: 17px; }
+.verdict { font-size: 15px; }
+.tl { grid-template-columns: 50px 20px 1fr; }
+.tl .rail { width: 6px; background: var(--metro); border-radius: 3px; }
+.tl .rail.walk { border-left: 3px dotted var(--muted); background: none; }
+.tl .node { width: 14px; height: 14px; border: 3px solid var(--ink); margin-top: 4px; }
+.tl .node.end { background: var(--fjord); border-color: var(--fjord); border-radius: 3px; }
+.tl li > div b { font-size: 16px; }
+.quay, .sub, .xfer-box { font-size: 14px; }
+.card-actions button { border-width: 2px; font-weight: 700; font-size: 14px; padding: 8px 14px; }
+.warn-note { border-radius: var(--radius); border-left: 6px solid var(--warn); }
+.kpis { gap: 10px; background: none; border: 0; }
+.kpis > div { border-radius: var(--radius); border: 1px solid var(--line); }
+.kpis dd { font-size: 28px; font-weight: 800; color: var(--fjord); }
+.chart, .worst { border-radius: var(--radius); }
+#bars .bar { fill: var(--fjord); opacity: .85; }
+#bars .bar.peak { fill: var(--bad); }
+.foot { background: var(--fjord); color: rgba(255,255,255,.8); border: 0; }
+@media (min-width: 900px) {
+  .top { padding: 16px 32px; }
+  .nav a { color: rgba(255,255,255,.75); font-size: 15px; }
+  .nav a.on { color: #fff; box-shadow: inset 0 -3px #fff; padding-bottom: 4px; }
+  .intro h1 { font-size: 40px; }
+}

@@ -1,0 +1,76 @@
+/* B — Avis. Nærmest dagens papir og blekk, men redaksjonell: Source Serif 4
+   i overskrifter og klokkeslett (stramme tabelltall), Source Sans 3 i
+   brødtekst, hårstreker i stedet for bokser, kapitéler i etiketter, én
+   dyp avisrød til det som er galt. */
+@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&family=Source+Sans+3:wght@400..700&display=swap");
+
+:root {
+  --bg: #f6f2e9; --surface: #fbf8f1; --ink: #1c1a16; --muted: #6a645a;
+  --line: #d9d1c1; --line-strong: #1c1a16;
+  --accent: #1c1a16; --accent-ink: #fbf8f1; --red: #a3261c;
+  --ok: #2f7a4a; --warn: #b8770f; --bad: #a3261c;
+  --chip-bg: #1c1a16; --chip-ink: #fbf8f1; --chip-radius: 2px;
+  --font-text: "Source Sans 3", system-ui, sans-serif; --font-head: "Source Serif 4", Georgia, serif; --font-num: "Source Serif 4", Georgia, serif;
+  --num-weight: 600;
+  --t-strip: 15px; --t-strip-minor: 13px; --t-tl: 14px; --t-tl-minor: 13px;
+  --radius: 2px; --card-border: 0; --card-open-border: 0;
+  --h1: 34px; --h1-weight: 600; --h1-tracking: -0.015em;
+  --label-size: 13px; --label-weight: 600; --label-transform: lowercase; --label-tracking: 0.04em;
+}
+body { font-size: 16px; }
+.field label, .kpis dt, .stats-head .kicker, .divider { font-variant-caps: all-small-caps; font-size: 14px; text-transform: none; }
+.top { border-bottom: 0; background: none; padding-top: 14px; }
+.brand { font-family: var(--font-head); font-style: italic; font-weight: 600; font-size: 24px; }
+.brand::after { content: "."; color: var(--red); font-style: normal; }
+.intro { border-top: 3px double var(--ink); padding-top: 18px; }
+.intro h1 { font-variation-settings: "opsz" 60; }
+.lede { font-family: var(--font-head); font-size: 17px; font-style: italic; }
+.search { border: 0; background: none; padding: 0; border-top: 1px solid var(--ink); padding-top: 14px; }
+.input { background: var(--surface); border-color: var(--line); }
+.seg { background: var(--surface); }
+.go { font-family: var(--font-head); font-size: 16px; }
+.chip .mi { display: none; }
+.chip { font-family: var(--font-text); font-weight: 700; min-width: 24px; justify-content: center; }
+
+.results { gap: 0; border-top: 1px solid var(--ink); }
+.trip { background: none; border-bottom: 1px solid var(--line); padding: 16px 0; border-radius: 0; }
+.trip.open { background: none; }
+.trip-head .leave { font-family: var(--font-head); font-size: 15px; font-style: italic; }
+.trip-head .leave time { font-style: normal; font-size: 18px; }
+.leg::before { border-top: 1px solid var(--ink); top: 11px; }
+.verdict { border-top: 1px dotted var(--line); }
+.tl { grid-template-columns: 50px 16px 1fr; }
+.tl li > div b { font-family: var(--font-head); font-weight: 600; font-size: 16px; }
+.tl .rail { width: 2px; }
+.tl .node { width: 9px; height: 9px; border-width: 1.5px; margin-top: 6px; }
+.card-actions button { background: var(--surface); }
+.warn-note { margin-top: 14px; background: none; border-left: 3px solid var(--warn); font-size: 15px; }
+.warn-note b { font-family: var(--font-head); }
+.divider::before, .divider::after { border-top: 1px solid var(--ink); }
+.divider { color: var(--ink); }
+.stats-head { border-top: 3px double var(--ink); padding-top: 14px; }
+.stats-head h2 { font-size: 28px; font-weight: 600; }
+.kpis { background: none; border: 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); border-radius: 0; gap: 0; }
+.kpis > div { background: none; border-right: 1px solid var(--line); }
+.kpis > div:nth-child(2n) { border-right: 0; }
+.kpis > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+.kpis dd { font-family: var(--font-head); font-size: 30px; font-weight: 500; }
+.chart, .worst { background: none; border: 0; padding: 0; }
+.chart figcaption, .worst h3 { font-family: var(--font-head); font-size: 18px; font-weight: 600; }
+#bars .bar { fill: var(--ink); opacity: .78; }
+#bars .bar.peak { fill: var(--red); }
+.worst td:first-child { font-family: var(--font-head); }
+@media (min-width: 900px) {
+  .top { flex-direction: column; gap: 6px; padding: 26px 32px 0; }
+  .brand { font-size: 40px; }
+  .tagline { display: block; font-family: var(--font-head); font-style: italic; color: var(--muted); font-size: 14px; }
+  .nav { margin: 8px 0 0; width: 100%; justify-content: center; border-top: 1px solid var(--ink); border-bottom: 3px double var(--ink); padding: 8px 0; gap: 26px; }
+  .nav a.on { color: var(--red); }
+  .intro { border-top: 0; }
+  .wrap { padding-top: 28px; }
+  .intro h1 { font-size: 48px; }
+  .kpis > div { border-right: 1px solid var(--line); border-bottom: 0 !important; }
+  .kpis > div:nth-child(2n) { border-right: 1px solid var(--line); }
+  .kpis > div:last-child { border-right: 0; }
+  .stats-grid { gap: 40px; }
+}

@@ -1,0 +1,55 @@
+/* C — Instrument. Kjølig, tett og presist, som et godt måleinstrument:
+   Geist i tekst, Geist Mono i alle tall og klokkeslett (små, faste bredder,
+   står rett under hverandre). Sidemeny som i dag. Lite farge — grønt og
+   rødt bare der de betyr noe. */
+@import url("https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..700&display=swap");
+
+:root {
+  --bg: #f4f5f6; --surface: #ffffff; --ink: #0e1114; --muted: #626a73;
+  --line: #e1e4e8; --line-strong: #0e1114;
+  --accent: #0e1114; --accent-ink: #ffffff;
+  --ok: #18794e; --warn: #b4690e; --bad: #cd2b31;
+  --chip-bg: #0e1114; --chip-ink: #fff; --chip-radius: 4px;
+  --font-text: "Geist", system-ui, sans-serif; --font-head: "Geist", sans-serif; --font-num: "Geist Mono", ui-monospace, monospace;
+  --num-weight: 500; --num-features: normal;
+  --t-strip: 13px; --t-strip-minor: 11.5px; --t-tl: 12.5px; --t-tl-minor: 11.5px;
+  --radius: 6px; --card-border: 1px solid var(--line); --card-open-border: 1px solid #9aa1a9;
+  --h1: 26px; --h1-weight: 600; --h1-tracking: -0.025em;
+  --label-size: 10.5px; --label-weight: 500; --label-transform: uppercase; --label-tracking: 0.06em;
+  --input-h: 40px; --pad: 14px;
+}
+body { font-size: 14px; }
+.field label, .kpis dt, .stats-head .kicker, .divider, .worst th { font-family: var(--font-num); }
+.brand { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.brand::before { content: "●"; color: var(--ok); font-size: 11px; margin-right: 6px; vertical-align: 2px; }
+.chip { height: 20px; font-size: 12px; padding: 0 5px; }
+.chip .mi { width: 12px; height: 12px; }
+.leg::before { top: 10px; border-top: 1px solid var(--line); }
+.trip-head { font-size: 13px; }
+.trip-head .leave { font-size: 13px; }
+.dur { font-size: 12px; }
+.verdict { font-size: 13px; }
+.tl { grid-template-columns: 42px 16px 1fr; }
+.tl .rail { width: 2px; }
+.tl .node { width: 9px; height: 9px; border-width: 1.5px; margin-top: 5px; }
+.quay, .sub, .xfer-box { font-size: 12px; }
+.seg button { font-size: 13px; }
+.go { font-weight: 500; }
+.warn-note { border-radius: var(--radius); border: 1px solid var(--line); border-left: 4px solid var(--warn); font-size: 13px; }
+.kpis dd { font-family: var(--font-num); font-size: 21px; font-weight: 500; letter-spacing: -0.02em; }
+.kpis { gap: 1px; }
+#bars .bar { fill: #3b434c; opacity: 1; }
+#bars .bar.peak { fill: var(--bad); }
+.worst table { font-size: 13px; }
+.worst td.num { font-size: 12.5px; }
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 1fr auto; min-height: 100vh; }
+  .top { grid-row: 1 / 3; flex-direction: column; align-items: stretch; gap: 4px; border-bottom: 0; border-right: 1px solid var(--line); padding: 20px 14px; }
+  .tagline { display: block; font-size: 11px; color: var(--muted); margin-bottom: 18px; }
+  .nav { flex-direction: column; gap: 1px; margin: 0; font-size: 13.5px; }
+  .nav a { padding: 6px 10px; border-radius: 5px; }
+  .nav a.on { background: var(--bg); color: var(--ink); font-weight: 500; box-shadow: inset 2px 0 var(--ink); border-radius: 0 5px 5px 0; }
+  .nav-sec { display: block; font-family: var(--font-num); font-size: 10px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding: 16px 10px 4px; }
+  .wrap { margin: 0; padding: 28px 36px 60px; }
+  .foot { grid-column: 2; justify-content: flex-start; padding-left: 36px; }
+}

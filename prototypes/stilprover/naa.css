@@ -1,0 +1,14 @@
+/* Referanse: omtrent slik siden ser ut i dag (29.11): papir/blekk,
+   Schibsted Grotesk også i tall. */
+@import url("https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&display=swap");
+:root {
+  --bg: hsl(40 20% 97%); --surface: hsl(40 30% 99%); --ink: hsl(30 10% 9%); --muted: hsl(30 6% 38%);
+  --line: hsl(36 12% 84%); --line-strong: hsl(30 10% 9%);
+  --accent: hsl(30 10% 9%); --accent-ink: hsl(40 30% 98%);
+  --ok: #15924f; --warn: #d08a00; --bad: hsl(4 72% 45%);
+  --chip-radius: 3px;
+  --font-text: "Schibsted Grotesk", system-ui, sans-serif; --font-head: var(--font-text); --font-num: var(--font-text);
+  --num-weight: 700; --t-strip: 15px; --t-strip-minor: 12px; --t-tl: 15px; --t-tl-minor: 12px;
+  --radius: 5px; --card-open-border: 1.5px solid var(--ink);
+}
+.brand::before { content: "🚌"; margin-right: 6px; }
