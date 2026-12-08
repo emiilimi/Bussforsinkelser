@@ -3,7 +3,28 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-07
+**Sist oppdatert**: 2026-12-08
+
+## Endringslogg — 2026-12-08: «Tid til å bytte» — ett valg i stedet for to
+
+Emilie: «det er fortsatt krøll når man må velge overgangstid og "vis alle
+bytter" to forskjellige steder». «Knappe bytter» (Innstillinger) og glideren
+«Overgangstid» 0–10 min (Flere filtre, 7.12) styrte det samme. Nå er det ÉN
+glider, «Tid til å bytte» 0–10 min, i Innstillinger (husket, `sentur_byttetid`):
+
+- **0 min** (standard): Enturs 2 min i hovedsøket + ekstra-søket med 0 min;
+  knappe bytter vises «med flaks» — det gamle standardvalget («knappe bytter»
+  på). Ikke 0 i hovedsøket: det ga kort med «ryker 10 av 10 dager» (prøvd 30.11).
+- **2 min**: bare Enturs standard (= «knappe bytter» av).
+- **1, 3–10 min**: sendes til Entur som `transferSlack`, uten ekstra-søk (som
+  glideren gjorde).
+- Uten lagret verdi arves det gamle valget (`sentur_knappe_bytter` = 0 → 2 min).
+- Slipper du glideren med reiser på skjermen, søkes det på nytt (600 ms pause,
+  så fem piltrykk gir ett søk). Merkene 0/2/5/10 står der verdien står.
+- Glideren er fjernet fra Flere filtre; `/metode` sier hvor knappe bytter styres.
+
+Testet med ekte tastetrykk i reise-bygget (Kringsjå → Skullerud 8.12 11:55):
+5 min → «fremme 12:52», husket etter omlasting; tilbake til 0 → «fremme 12:46».
 
 ## Endringslogg — 2026-12-07 (8): estimat-kortene — sanntid i rødt, forklaringen nederst
 

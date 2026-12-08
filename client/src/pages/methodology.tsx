@@ -1398,8 +1398,8 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
           og viser slike bytter når historikken sier at de pleier å holde.</p>,
         assumption: <>at historikken for byttet sier mer enn en fast grense.</>,
         certainty: "partly",
-        basis: <>i testreisene våre ga det 2–6 min senere avreise på hver sjette reise. Kan slås av i
-          Innstillinger.</>,
+        basis: <>i testreisene våre ga det 2–6 min senere avreise på hver sjette reise. Styres av «Tid til å
+          bytte» i Innstillinger: 0 min (standard) tar dem med, 2 min eller mer slår dem av.</>,
       },
       {
         title: "Ringlinjer",

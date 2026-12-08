@@ -987,8 +987,25 @@ function readRiskyPref(): boolean {
   // På som standard (Emilie 30.11); bare et uttrykkelig «av» slår det av.
   try { return localStorage.getItem(RISKY_KEY) !== "0"; } catch { return true; }
 }
-function writeRiskyPref(on: boolean) {
-  try { localStorage.setItem(RISKY_KEY, on ? "1" : "0"); } catch { /* privat modus o.l. */ }
+/**
+ * «Tid til å bytte» (Emilie 8.12): ÉN innstilling i stedet for «Knappe bytter»
+ * (Innstillinger) + glideren «Overgangstid» (Flere filtre), som styrte det
+ * samme fra to steder. 0 = Enturs 2 min + ekstra-søket med 0 min (knappe
+ * bytter vises «med flaks» — det gamle standardvalget); 2 = bare Enturs
+ * standard (= knappe bytter av); alt annet sendes til Entur som transferSlack.
+ * Uten lagret verdi arves det gamle «knappe bytter»-valget.
+ */
+const BYTTETID_KEY = "sentur_byttetid";
+function readByttetidPref(): number {
+  try {
+    const raw = localStorage.getItem(BYTTETID_KEY);
+    const n = raw == null ? NaN : Number(raw);
+    if (Number.isInteger(n) && n >= 0 && n <= 10) return n;
+  } catch { /* privat modus o.l. */ }
+  return readRiskyPref() ? 0 : ENTUR_DEFAULT_SLACK_MIN;
+}
+function writeByttetidPref(v: number) {
+  try { localStorage.setItem(BYTTETID_KEY, String(v)); } catch { /* privat modus o.l. */ }
 }
 
 /**
@@ -1175,7 +1192,7 @@ function writePref(key: string, v: string) {
 }
 
 /**
- * «Knappe bytter» (valg under Flere filtre, husket i nettleseren): et ekstra
+ * «Knappe bytter» («Tid til å bytte» = 0 min i Innstillinger, husket): et ekstra
  * søk med 0 min finner bytter Entur ellers kaster, og kortene nevner den
  * raskere reisen du rekker «med flaks». PÅ som standard (Emilie 30.11, bekreftet
  * igjen i docs/forenkling.md V-c), selv om 0 min-søket aldri endret beste valg
@@ -5452,8 +5469,13 @@ export default function TripPlanner() {
   const [simple, setSimpleState] = useState<boolean>(() => readSimplePref());
   const setSimple = (on: boolean) => { setSimpleState(on); writeSimplePref(on); };
   const [certainty, setCertainty] = useState<Certainty>("normal");
-  const [risky, setRiskyState] = useState(readRiskyPref);
-  const setRisky = (on: boolean) => { setRiskyState(on); writeRiskyPref(on); };
+  const [byttetid, setByttetidState] = useState(readByttetidPref);
+  const setByttetid = (v: number) => { setByttetidState(v); writeByttetidPref(v); };
+  // Piltastene «slipper» glideren for hvert trykk: vent litt, så fem trykk
+  // gir ett nytt søk og ikke fem.
+  const byttetidTimer = useRef<number | undefined>(undefined);
+  /** Knappe bytter = 0 min: ekstra-søket med 0 min, vist «med flaks». */
+  const risky = byttetid === 0;
   // «Vis estimert forsinkelse» på kortene (enkel visning) — huskes per nettleser.
   const [estimatePref, setEstimatePrefState] = useState(readEstimatePref);
   const setEstimatePref = (on: boolean, level: EstimateLevel) => {
@@ -5632,9 +5654,10 @@ export default function TripPlanner() {
   }, [walkSpeedKmh, sprintSpeedKmh]);
 
   const [maxTransfers, setMaxTransfers] = useState("any");
-  // Overgangstid til Entur i hele minutter (glider 0–10, Emilie 7.12).
+  // Overgangstid til Entur i hele minutter, fra «Tid til å bytte». 0 søker
+  // med Enturs standard + 0 min-ekstrasøket (risky), ikke 0 i hovedsøket.
   // 2 = Enturs standard: da sendes ingen verdi, og ekstra-søkene kjøres.
-  const [transferSlackMin, setTransferSlackMin] = useState(ENTUR_DEFAULT_SLACK_MIN);
+  const transferSlackMin = byttetid === 0 ? ENTUR_DEFAULT_SLACK_MIN : byttetid;
   const [selectedModes, setSelectedModes] = useState<string[]>(["bus", "tram", "rail", "metro", "water", "coach", "air"]);
   const [wheelchairAccessible, setWheelchairState] = useState(() => readNumPref("sentur_rullestol", 0, 0, 1) === 1);
   const setWheelchairAccessible = (on: boolean) => { setWheelchairState(on); writePref("sentur_rullestol", on ? "1" : "0"); };
@@ -6462,12 +6485,15 @@ export default function TripPlanner() {
 
         {showSettings && (
           <TripSettings
-            risky={risky}
-            setRisky={(on) => {
-              setRisky(on);
-              // Knappe bytter krever 0 min-søket: søk på nytt med en gang
-              // (neste tick, så mutationFn leser den nye verdien).
-              if (on && tripPatterns.length > 0) setTimeout(() => tripMutation.mutate(undefined), 0);
+            byttetid={byttetid}
+            setByttetid={setByttetid}
+            onByttetidCommit={() => {
+              // Byttetiden endrer hvilke reiser Entur gir: søk på nytt med en
+              // gang (etter en kort pause, så mutationFn leser den nye verdien).
+              window.clearTimeout(byttetidTimer.current);
+              if (tripPatterns.length > 0) {
+                byttetidTimer.current = window.setTimeout(() => tripMutation.mutate(undefined), 600);
+              }
             }}
             walkSpeedKmh={walkSpeedKmh} setWalkSpeedKmh={setWalkSpeedKmh}
             sprintSpeedKmh={sprintSpeedKmh ?? walkSpeedKmh} setSprintSpeedKmh={setSprintSpeedKmh}
@@ -6670,7 +6696,7 @@ export default function TripPlanner() {
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  Gangfart, knappe bytter og universell utforming står under{" "}
+                  Tid til å bytte, gangfart og universell utforming står under{" "}
                   <button type="button" className="underline underline-offset-2" onClick={() => setShowSettings(true)}>Innstillinger</button>.
                 </p>
                 <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
@@ -6691,37 +6717,6 @@ export default function TripPlanner() {
                     </Select>
                   </div>
 
-                  {/* Transfer slack — sendes til Entur, styrer HVILKE reiser vi får */}
-                  <div className="col-span-2">
-                    <Label className="text-xs text-muted-foreground flex items-center gap-1">
-                      Overgangstid:{" "}
-                      <span className="whitespace-nowrap">
-                        <span className="font-mono text-foreground">{transferSlackMin} min</span>
-                        {transferSlackMin === ENTUR_DEFAULT_SLACK_MIN && " (standard)"}
-                        {transferSlackMin === 0 && " (alle bytter)"}
-                      </span>
-                      <InfoTip>
-                        Minste byttetid <strong>Entur</strong> godtar når de setter sammen
-                        reiseforslag. Sendes til Journey Planner API-et og endrer{" "}
-                        <strong>hvilke reiser du får opp</strong> — høyere verdi gir færre, men
-                        romsligere overganger. Standard er Enturs 2 min; har svaret et knapt
-                        bytte, søker vi også med 5 min for å finne tryggere alternativer.
-                      </InfoTip>
-                    </Label>
-                    <div className="px-1 pt-3">
-                      <Slider
-                        value={[transferSlackMin]}
-                        onValueChange={(v) => setTransferSlackMin(v[0])}
-                        min={0}
-                        max={10}
-                        step={1}
-                        aria-label="Overgangstid i minutter"
-                      />
-                      <div className="mt-1 flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden>
-                        <span>0</span><span>5</span><span>10 min</span>
-                      </div>
-                    </div>
-                  </div>
 
                 </div>
 
