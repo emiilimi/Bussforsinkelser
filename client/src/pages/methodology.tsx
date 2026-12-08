@@ -852,7 +852,7 @@ export default function Methodology() {
               where={[
                 ["D", "historiske dager der BEGGE avgangene faktisk gikk"],
                 ["gap_d", "faktisk avgang − faktisk ankomst, den dagen"],
-                ["margin", "2 min som standard; din egen verdi hvis du endrer den"],
+                ["margin", "1 min: du må være på holdeplassen minst ett minutt før bussen går. 0 min for T-bane til T-bane uten gange"],
               ]}
             >
               Ren opptelling, ikke en modell: vi antar ingen fordeling, teller bare
@@ -1282,17 +1282,23 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <>
           <p>Når Entur har sanntid for en buss, viser Entur en forventet tid i stedet for
             rutetiden. Da bruker vi Enturs forventede tid, og legger til hvor mye slike
-            forventede tider pleier å bomme. Hvor mye de bommer, avhenger av hvor lenge det er til
-            avgang: ti minutter før er de sikrere enn en time før.</p>
-          <p>Historikken for avgangen bruker vi da ikke. Den vet ikke hva som skjer i dag, og å
-            legge den oppå Enturs tid ville telt forsinkelsen to ganger. Uten sanntid bruker vi
+            forventede tider pleier å bomme. Hvor mye de bommer, avhenger av transportmiddelet, av om
+            Entur allerede sier at avgangen er sen, og av hvor lenge det er til avgang: ti minutter
+            før er de sikrere enn en time før.</p>
+          <p>Avgangens egen forsinkelse fra andre dager legger vi ikke oppå Enturs tid. Den vet ikke
+            hva som skjer i dag, og det ville telt forsinkelsen to ganger. Uten sanntid bruker vi
             historikken, regnet fra rutetiden.</p>
+          <p>For et bytte bruker vi likevel de dagene vi har målt akkurat det byttet, flyttet til
+            dagens tider. De viser om de to avgangene pleier å være sene samtidig, for eksempel to
+            T-baner som går etter hverandre på samme spor. Det vet ikke Enturs tider.</p>
         </>,
         assumption: <>at bommen vi målte, er typisk også andre dager.</>,
         certainty: "partly",
-        basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, men bare
-          én dag (24. november 2026). Omtrent hver femte buss gikk mer enn 1 min før den forventede
-          tiden.</>,
+        basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, seks
+          dager (24.–30. november 2026), 35 000 prognoser. T-banen traff innen 1 min 78 % av
+          gangene. En buss Entur sa var i rute, gikk mer enn 1 min før den forventede tiden 2 % av
+          gangene; en buss som alt var minst 2 min sen, 22 %. Tog og båt er ikke målt og regnes
+          som buss.</>,
       },
       {
         title: "Reiser med bytte",
@@ -1342,7 +1348,8 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <>
           <p>Hos Entur er et bytte enten mulig eller ikke: det må være minst 2 min ekstra i tillegg
             til gangtiden. Vi teller i stedet dagene der den faktiske ankomsten og den faktiske
-            avgangen ga deg nok tid.</p>
+            avgangen ga deg gangtiden pluss 1 minutt (T-bane til T-bane uten gange: bare at du var
+            der før toget gikk, se under).</p>
           <p>Har vi sett de to avgangene dine bare få dager, blir en ren opptelling for usikker
             (1 av 1 dag er «100 %»). Da blander vi inn et bredere utvalg: nærmeste avgang av hver
             linje samme dag, innen en time. Som regel er det dine egne avganger, men utvalget tar
@@ -1364,6 +1371,17 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         href: "#overgang",
       },
       {
+        title: "T-bane til T-bane uten gange",
+        what: <p>Bytter du mellom to T-baner uten å gå (samme plattform eller rett over), regner vi
+          byttet som rukket så lenge du er der før toget går. Vi krever ikke 1 minutt ekstra, som vi
+          gjør ellers. Du går rett av det ene toget og på det andre.</p>,
+        assumption: <>at du rekker over plattformen på den tiden toget står med åpne dører.</>,
+        certainty: "assumed",
+        basis: <>et valg (7. desember 2026), ikke målt. Det gjelder bare når Entur ikke har noe
+          gangledd mellom de to T-banene.</>,
+        href: "#overgang",
+      },
+      {
         title: "Bytter vi nesten ikke har sett",
         what: <p>Har vi nesten ingen dager med begge avgangene, anslår vi byttet ut fra hvordan hver
           av dem pleier å gå for seg selv, og blander det med de dagene vi har. Under 10 dager med
@@ -1380,8 +1398,8 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
           og viser slike bytter når historikken sier at de pleier å holde.</p>,
         assumption: <>at historikken for byttet sier mer enn en fast grense.</>,
         certainty: "partly",
-        basis: <>i testreisene våre ga det 2–6 min senere avreise på hver sjette reise. Kan slås av i
-          Innstillinger.</>,
+        basis: <>i testreisene våre ga det 2–6 min senere avreise på hver sjette reise. Styres av «Tid til å
+          bytte» i Innstillinger: 0 min (standard) tar dem med, 2 min eller mer slår dem av.</>,
       },
       {
         title: "Ringlinjer",

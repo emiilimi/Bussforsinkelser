@@ -76,7 +76,7 @@ export function BusLoading({
           </svg>
           <div
             className="absolute left-0 right-0 text-center font-semibold text-muted-foreground"
-            style={{ bottom: 12, fontFamily: "'Nunito', Arial, sans-serif", fontSize: 13 }}
+            style={{ bottom: 12, fontSize: 13 }}
           >
             {label}
             <span className="st-dot" style={{ animationDelay: "0s" }}>.</span>

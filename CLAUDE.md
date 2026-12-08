@@ -41,7 +41,7 @@ client/src/
     data-quality-banner.tsx  Outlier/missing-time varsler
     scrollable-chart.tsx   useYAxisDrag: dra-bar Y-akse for grafer
     delay-percentiles.tsx  DuckDB-WASM P50/P80/P95 persentilkort
-    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes (svar i tekst, knappe bytter, gangfart, universell utforming)
+    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes («Tid til å bytte» 0–10 min — erstatter knappe bytter + overgangsglideren, gangfart, universell utforming)
     crowd-badge.tsx        «Hvor full er bussen?»-merker (reiseplanlegger-legg, avgangstavle)
     pax-stop-map.tsx       Stoppkart på /passasjerer (lazy Leaflet)
     share-button.tsx       Del/kopier-knapp som aldri feiler stille (lib/share.ts) — bruk denne, ikke navigator.share/clipboard direkte
@@ -52,7 +52,7 @@ client/src/
     transfer-data.ts       Overgangsfiler fra R2: overgangs-gap, persentiler og legg-tider uten DuckDB
     line-shards.ts         Linjefiler fra R2: Linjeanalysens /distribution (standardvisningen) uten DuckDB
     trip-model.ts          Overgangs-/ankomstmodell: kildebelagte linjer (Bybanen), marginal-estimat, blanding m/ plan B, beslutningsregel
-    live-model.ts          Sanntid: legg med realtime bruker Enturs prognose + målt prognosefeil (PROGNOSIS_ERROR), ikke historikk oppå; uten sanntid forankres historikken i rutetiden (aimed*)
+    live-model.ts          Sanntid: legg med realtime bruker Enturs prognose + målt prognosefeil (PROGNOSIS_ERROR, per transportmiddel × prognosert forsinkelse × horisont), ikke historikk oppå; uten sanntid forankres historikken i rutetiden (aimed*). Bytter med sanntid veier i tillegg inn de målte dagene, flyttet til dagens prognose (STATUS.md 2026-12-07 (2))
     trip-shared.ts         Delte trip-typer + overgangs-gap-SQL (specific/fallback UNION), legStops(), probFromGaps()
     queryClient.ts         React Query config + apiRequest() wrapper
     RegionContext.tsx       Region/operator state (localStorage-persist)
@@ -725,12 +725,21 @@ Tre konsekvenser som styrer design:
 group-pruning — å legge `stop_ref IN (...)` foran OR-kjeden endret ingenting
 (23,8 s vs 25,1 s) — og DuckDBs `enable_object_cache` (5,0 s vs 4,9–5,2 s).
 
-**Reisesøket sender tre Entur-kall (2026-11-18)**: standard + `transferSlack`
-300 og 600 (`EXTRA_TRANSFER_SLACKS` i `trip-planner.tsx`), fordi Entur bare gir
-den raskeste kjeden inn mot hver avgang og derfor skjuler reiser med god
-byttemargin. Endrer du modellen eller søket: kjør `pipeline/replay_trips.py`
+**Reisesøket er tre Entur-søk (2026-11-18)**: standard + `transferSlack`
+0 og 300 (`TIGHT_TRANSFER_SLACK`, `EXTRA_TRANSFER_SLACKS` i `trip-planner.tsx`),
+fordi Entur bare gir den raskeste kjeden inn mot hver avgang og derfor skjuler
+reiser med god byttemargin. De sendes samtidig som egne forespørsler. IKKE
+som `{ batch: [...] }`: Entur kjører en samleforespørsel etter hverandre (tre
+søk ~1000 ms mot ~490 ms parallelt, målt 2.12). Spørringen bygges i
+`shared/trip-query.ts` for både Express og workeren. Plan B er ett generelt søk
+per bytte (`searchPlanB`: `timetableView: false`, avgangen du mistet bannet,
+Enturs debug-filter) — ikke legg til spesialtilfeller for plan B, se STATUS.md
+2026-12-02 (2). Endrer du modellen eller søket: kjør `pipeline/replay_trips.py`
 (fra worktree/repo med `PARQUET_DIR` til reisedataene) og se at ingen nye
 `APP_FOR_TIDLIG`/`APP_FOR_SENT` dukker opp. Appens valg: `window.__reiseDebug`.
+Plan B/C sjekkes mot en rå-kraft-fasit: sveip (`pipeline/usertest/sweep.mjs`,
+lagrer `window.__planBDebug`) og så `node pipeline/usertest/planb_oracle.mjs`
+— rett avvik den flagger med generelle grep, ikke spesialtilfeller.
 
 **Løst for Ruter (2026-10-10)**: full statistikk i reiseplanleggeren brukte
 ~30 s (varm) til ~83 s (kald sidelast). Nå leses den av ferdige

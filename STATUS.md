@@ -3,7 +3,341 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-06
+**Sist oppdatert**: 2026-12-08
+
+## Endringslogg — 2026-12-08: «Tid til å bytte» — ett valg i stedet for to
+
+Emilie: «det er fortsatt krøll når man må velge overgangstid og "vis alle
+bytter" to forskjellige steder». «Knappe bytter» (Innstillinger) og glideren
+«Overgangstid» 0–10 min (Flere filtre, 7.12) styrte det samme. Nå er det ÉN
+glider, «Tid til å bytte» 0–10 min, i Innstillinger (husket, `sentur_byttetid`):
+
+- **0 min** (standard): Enturs 2 min i hovedsøket + ekstra-søket med 0 min;
+  knappe bytter vises «med flaks» — det gamle standardvalget («knappe bytter»
+  på). Ikke 0 i hovedsøket: det ga kort med «ryker 10 av 10 dager» (prøvd 30.11).
+- **2 min**: bare Enturs standard (= «knappe bytter» av).
+- **1, 3–10 min**: sendes til Entur som `transferSlack`, uten ekstra-søk (som
+  glideren gjorde).
+- Uten lagret verdi arves det gamle valget (`sentur_knappe_bytter` = 0 → 2 min).
+- Slipper du glideren med reiser på skjermen, søkes det på nytt (600 ms pause,
+  så fem piltrykk gir ett søk). Merkene 0/2/5/10 står der verdien står.
+- Glideren er fjernet fra Flere filtre; `/metode` sier hvor knappe bytter styres.
+
+Testet med ekte tastetrykk i reise-bygget (Kringsjå → Skullerud 8.12 11:55):
+5 min → «fremme 12:52», husket etter omlasting; tilbake til 0 → «fremme 12:46».
+
+## Endringslogg — 2026-12-07 (8): estimat-kortene — sanntid i rødt, forklaringen nederst
+
+Emilie: linja under tidslinjen («~ ankomst: sanntid med margin …», «Sanntid:
+T-bane 5, tog R31») skjules på det lukkede kortet og vises heller nederst når
+kortet åpnes; sanntid i røde tall som hos Entur.
+- Forklaringen (`estLegend`, `[data-est-legend]`) står nå over «Vis kart /
+  Del reisen» i det utvidede kortet. Sanntid der heter «Røde tider er sanntid
+  (T-bane 5, T-bane 3)».
+- Med «Vis estimert forsinkelse» på er sanntidstider røde også når de er lik
+  rutetiden (`LegTime live`); «sanntid»-merknaden under tiden er borte.
+  «rutetid» under tider uten målinger står fortsatt — det er eneste tegnet på
+  det lukkede kortet. Uten bryteren er tidene som før (rødt bare når
+  sanntid ≠ rutetid).
+- Testet 375 px med sanntid (Kringsjå → Skullerud 19:57): tidene røde, ingen
+  linje på lukkede kort, forklaringen nederst i det åpne.
+
+## Endringslogg — 2026-12-07 (7): overgangstid som glider 0–10 min (`feat/estimert-forsinkelse`)
+
+«Overgangstid» under Flere filtre var en nedtrekksliste i rar rekkefølge
+(Standard 2 min, 0 sek, 30 sek, 1, 3, 5, 10 min). Nå en glider fra 0 til 10 min
+i hele minutter (Emilie 7.12), full bredde på mobil. 2 min er Enturs standard
+og merkes «(standard)»: da sendes ingen `transferSlack`, og ekstra-søkene
+(0 s ved knappe bytter, 300 s) kjøres som før. Alle andre verdier sendes som
+`minutter × 60` alene, uten ekstra-søk — som da du valgte i lista. 0 min merkes
+«(alle bytter)». 30 sek finnes ikke lenger. Verdien huskes ikke (et filter,
+ikke en innstilling). Testet med ekte klikk og dra (375 px og desktop): 8 min
+→ hovedsøket fikk `transferSlack: 480` og ingen ekstra-søk; tilbake til 2 →
+ingen verdi + ekstra-søk 0 og 300.
+
+## Endringslogg — 2026-12-07 (6): plan B-grenen kompakt; dialoger scroller
+
+- **Plan B-grenen** (`PlanBBranch`): tidsskalaen er plan A sin, så et kort
+  plan A-legg (R31 Kjelsås → Snippen, 6 min) ga ~20 px/min, og 40 min venting
+  på plan B ble en meterlang tom prikkestrek — bare ankomsten hadde tak. Nå
+  får ALT etter plan A-flagget høyst `BRANCH_MAX_EXTRA` (120) px, fordelt
+  forholdsmessig. Grenen sto også helt ute i høyre kant på bred skjerm (plan A
+  hadde `flex-1`); venstre kolonne har nå `max-w-[24rem]`, så grenen står
+  rett ved siden av. Testet: Nydalen → Snippen stasjon 20:55 (58 → R31, 17 %),
+  1380 px: grenen ~340 px høy, starter ved x≈700.
+- **Dialoger** (`components/ui/dialog.tsx`): overgangsanalysen med «Vis data»
+  og sanntidsblokken ble ~720 px høy; på en 600 px skjerm ble topp og bunn
+  kuttet og siden bak var låst — «låser seg når man scroller». `DialogContent`
+  har nå `max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain`.
+  Testet med musehjul ved 375×600: dialogen 16–584 px, scroller til bunnen.
+
+## Endringslogg — 2026-12-07 (5): «Vis estimert forsinkelse» på reisekortene (`feat/estimert-forsinkelse`)
+
+Emilie: en knapp som legger P50-forsinkelsen på tidene på reisekortet, og et
+lite info-ikon for å velge P80/P95. Gjelder bare enkel visning («Vis alle tall»
+har sin egen P50/P80/P95-avkryssing, urørt).
+
+- **Bryter over kortlista** (`EstimateToggle`): «Vis estimert forsinkelse».
+  Info-ikonet (TapTip) åpner tre valg: «Estimat» (P50), «1 av 5 dager» (P80)
+  og «1 av 20 dager» (P95) — hvor ofte det er senere enn tiden vi viser —
+  med én setning hver (ordlyd etter Emilie 7.12). Velger du et nivå,
+  slås bryteren på. Av/på og nivå huskes per nettleser (`sentur_vis_estimat`,
+  `sentur_estimat_niva`). Av som standard.
+- **Tidene** (`EstLegTime`): «~11:50» med rutetiden lite under når de er
+  ulike, både i den vannrette tidslinjen (under hver linjebrikke + flagget) og
+  i den loddrette i det utvidede kortet. Legg med **sanntid**: Enturs tid
+  (i rødt fra (8)), ingen historikk oppå (`lib/live-model`). Legg **uten
+  målinger**: rutetiden og «rutetid» under.
+- **Linje under tidslinjen** på hvert kort sier hva tidene er: «~ estimat» /
+  «~ senere bare 1 av 5 dager» / «~ senere bare 1 av 20 dager», «Sanntid: T-bane 5, T-bane 3», «Ingen målinger for
+  ekspressbuss VY170 – ankomst anslått ut fra lignende linjer», «Ankomst:
+  mangler data om byttet», og «Henter forsinkelsen …» mens tallene kommer.
+  Bryteren gir altså synlig svar på hvert kort, også når data mangler.
+- **Tallene** (ingen nye spørringer): avgang og ankomst per legg fra
+  `duckStats` (linjens P50/P80/P95 ved stoppet) med per-avgang-P50/P80 fra
+  overgangsfilene (`legTimes`) når de dekker alle kortene, som poengsummen.
+  **Ankomsten ved flagget** er ankomstfordelingen kortet alt regner ut
+  (`medianMin`/`p80Min`/`p95Min`, byttene og plan B regnet med; P95 den
+  forsiktige varianten) — samme tall som «Fremme innen … på 4 av 5 dager».
+  Med sanntid inn til målet er det prognosen + prognosefeilen (og byttet),
+  og linja sier «ankomst: sanntid med margin for byttet og prognosen».
+  Målt i nettleseren: av/på ga 0 nye nettverkskall (139 før og etter); dataene
+  kom fra `transfer/*.json`, ingen parquet-filer.
+- Valgregelen, anbefalingen og «N av 10 i rute» er uendret.
+
+Testet med ekte klikk (375 px og desktop): Kringsjå → Skullerud fremme 11:55
+8.12 (P50: ~11:04 / ~11:25 / ~11:47; P80: ~11:50 = «Fremme innen 11:50»),
+samme strekning nå med sanntid, og Oslo bussterminal → Gol (VY170 uten
+målinger).
+
+## Endringslogg — 2026-12-07 (4): egen sanntidsvisning i overgangsanalysen
+
+Emilie: «Vi må ha en egen visning som gjør det tydelig hva sanntid sier, når
+sanntid brukes» — ellers ser prosenten feil ut mot tabellen over målte dager.
+Når byttet regnes med sanntid (basis `live`), erstatter `LiveTransferView`
+(trip-planner.tsx) den gamle forklaringsteksten. Den er en venstrestrek-blokk
+med fire deler:
+1. En tabell som viser rutetiden og «Entur nå» for begge sider, med tiden mellom ankomst og avgang.
+   En side uten sanntid står som «ingen sanntid». Under står hva du trenger: gange + margin, eller «ingen tid» for T-bane til T-bane.
+2. Hvor ofte skjermen bommer med mer enn 1 min, regnet av `legErrorGrid`
+   (PROGNOSIS_ERROR) for dette legget. Eksempel: «linje 5 kommer mer enn 1 min senere
+   enn skjermen sier i 22 av 100 tilfeller (T-bane)». Tog og båt sier at de bruker
+   tallene for buss.
+3. Hvordan prosenten blir til. Vi bruker N målte bytter, flyttet med `gapShift`
+   (sagt i minutter når |skift| ≥ 0,5), pluss prognosefeilen. Til slutt kommer hvorfor tallet er under 100 %.
+4. «Uten sanntid … ville det vært X %» (`LiveView.pNoLive`). Den bruker samme blanding som
+   uten sanntid: målte dager + linjenes fordeling etter rutetiden.
+
+«Vis data»-tabellen har fått overskriften «Slik gikk byttet de siste ukene».
+Med sanntid står det i tillegg «(etter rutetiden)», og en setning forklarer at
+prosenten kan avvike fra andelen ✓. Sjekket lokalt: Vestli → Kolsås 5 → 3 i dag ga
+blokken med 99 % / uten sanntid 99 %, og samme reise i morgen gir ingen blokk og
+overskrift uten «(etter rutetiden)».
+
+## Endringslogg — 2026-12-07 (3): T-bane → T-bane uten gange krever 0 min margin
+
+Emilie: «Dersom det ikke er gange, kan margin for å rekke byttet på T-bane være
+0 min.» `requiredMarginMin(legA, legB, walk)` i `trip-planner.tsx` gir 0 når
+begge leggene er `metro` (Enturs mode) og det ikke er noe gangledd mellom dem,
+ellers `TRANSFER_MARGIN_MIN` (1). Brukes i overgangsanalysen (alle tre veiene:
+målt, marginal, sanntid), i `planMakeProb` (plan B/C og reserven i
+ankomstmodellen) og i «Vis data»-tabellen («Rakk byttet?»).
+`TransferInfo.marginMin` bærer verdien til teksten: «Rekker byttet (T-bane til
+T-bane uten gange, ingen margin trengs)». Metodesiden har fått et eget punkt
+under «Rekker du byttet?» (antagelse, ikke målt).
+
+Ikke endret: `transferSlack` i plan B-søket mot Entur (gjelder alle bytter i
+søket, kan ikke settes per transportmiddel; `planb_oracle.mjs` speiler den), og
+fasiten i `replay_trips.py`/løfteloggen, som allerede teller et bytte som rukket
+med 0 min for alle transportmidler. Sjekket lokalt: Vestli → Kolsås, 5 → 3
+uten gange med 4 min: «ingen margin trengs», 99 %; bytter med gange krever
+fortsatt 1 min.
+
+## Endringslogg — 2026-12-07 (2): sanntidsmodellen for bytter var feil — 76 % skulle vært ~98 %
+
+Emilie: tallet er «ganske feil», «det er jo regnet ut fra historikk». Sjekket
+i appen (midlertidig `window`-dump av `TransferInfo` for alle bytter i
+Vestli → Kolsås og Sognsvann → Kolsås): tallet KOM fra sanntidsmodellen
+(`p == pMarg` for alle bytter med sanntid), ikke historikken, så merkingen
+var riktig. Men tallet var feil, av to grunner:
+
+1. **`PROGNOSIS_ERROR` var én dag (24.11), alle transportmidler i én pott.**
+   Målt på nytt over seks dager (24.–30.11, 35 000 prognoser,
+   `entur_estimates.py evaluate --quantiles`, nå med `TRIPLAB_ENTUR_DIR`):
+   T-banen treffer innen 1 min 78 % av gangene og går > 1 min før skjermen
+   1 % av gangene. «Hver femte går > 1 min før skjermen» gjelder bare busser
+   som ALLEREDE er ≥ 2 min sene (22 %); en buss skjermen sier er i rute, går
+   så tidlig 2 % av gangene. Bussprognosene undervurderer forsinkelsen
+   (median +1 til +1,5 min 15–60 min fram). Tabellen er nå delt på
+   transportmiddel (buss/trikk/T-bane; tog og båt = buss, ikke målt) ×
+   prognosert forsinkelse × horisont (`prognosisGroup`, `legErrorGrid`).
+2. **De målte dagene for byttet ble kastet når det fantes sanntid.** De er
+   det eneste som vet at to avganger følger hverandre (T-bane 5 og 3 på samme
+   spor: gapet var 3,3–4,0 min hver dag). Nå veies de inn som uten sanntid
+   (`blendTransfer`, MARGINAL_PRIOR_DAYS), flyttet til dagens prognose:
+   gap + (prognose + medianfeil − linjens median ved stoppet) for siden(e)
+   med sanntid (`gapShift`). Uten medianfeilen ble flyttingen for stor for
+   tog (4 → L1: 57 % mot 84 % målt).
+
+Effekt (samme søk før → etter): 5 → 3 samme plattform 4 min: 83 % → 98 %
+(målte dager 100 %, uten sanntid 98 %); 3 min (Emilies): 76 % → ~93 %
+sanntid alene, ~98 % med målte dager. 4 → L1 6 min med gange: 72 % → 86 %
+(målt 84 %). 5 → 3 Majorstuen 3 min med 2,35 min gange: 45 % (sanntid) mot
+5–14 % målt — blir nå trukket ned mot de målte dagene.
+
+**Bivirkninger (samme tabell):** «stå på holdeplassen N min før» for en
+første buss med sanntid som er i rute, blir som regel 0 (før ofte 2–3 min,
+fra den gamle venstre halen), og «~HH:MM» for legg med sanntid blir ~1 min
+senere for buss (prognosenes median er positiv). Begge følger målingene.
+
+Teksten i overgangsanalysen og metodesiden («Når bussen allerede er
+underveis») sier nå at de målte dagene brukes, og har de nye tallene.
+`replay_trips.py` er ikke kjørt: den spiller av uten sanntid, og
+sanntidsgrenen er ikke med der.
+
+## Endringslogg — 2026-12-07: overgangsanalysen med sanntid, tekst og tall
+
+Emilie limte inn sanntidsteksten fra overgangsanalysen («Planlagt margin 3.0
+min … Rekker byttet (1 min margin): 76% … prognoser for 5 eller 3 … gapet
+over …»).
+
+- **Tallet stemmer med modellen — men modellen var feil, se (2) over.** Regnet ut på nytt fra `PROGNOSIS_ERROR`
+  (`lib/live-model.ts`) med `transferProbFromMarginals`: 3 min planlagt
+  margin, krav 1 min → 73–78 % når BEGGE sider har sanntid, avhengig av hvor
+  lenge det er til ankomst/avgang (76,5 % når begge er < 4 min unna). Begge
+  leggenes prognosefeil er med (ankomst for den første, avgang for den neste,
+  antatt uavhengige). Bare innkommende med sanntid gir 76–83 %, bare utgående
+  89–91 % (den utgående regnes da med sin historikk).
+- **Feil i teksten:** «Entur har prognoser for 5 eller 3» brukte bare
+  linjenumrene og «eller» — ble lest som tall, og sa ikke hvilken side som
+  hadde sanntid. «Regnet ut fra sanntid, ikke historikk» var feil når bare
+  én side har sanntid (den andre bruker historikken sin). Nå:
+  `TransferInfo.model.live = { from, to, toHasHistory }`, og
+  `LiveTransferText` sier «Linje 5 og linje 3 har sanntid nå …», eller hvilken
+  som mangler sanntid og hva vi gjør med den.
+- **Hvorfor under 100 %** står i én setning: «Derfor 76 % og ikke 100 %:
+  kommer linje 5 senere og går linje 3 tidligere enn skjermen sier, kan de til
+  sammen spise opp mer enn 2 av de 3 minuttene, og da har du under 1 min
+  igjen.»
+- Desimalkomma (`minText`: «3», «2,9»), «gap totalt» → «min fra ankomst til
+  avgang», «Rekker byttet (1 min margin)» → «Rekker byttet med minst 1 min til
+  overs», sanntid står bare én gang, «gapet over» er borte. Tooltipen
+  (`transferBasisTitle`) sier «tidene Entur viser nå» i stedet for «prognose».
+- Metodesiden («Når bussen allerede er underveis») sier det samme og er
+  uendret.
+- Sjekket lokalt (Holmenkollen → Ullevål stadion, T-bane 1 → 4 på
+  Majorstuen, begge med sanntid): 73 %, som utregningen gir for 2,9 min
+  margin, ~25 og ~31 min fram.
+
+**Ikke rettet (kortet, ikke dialogen):** kortet viser fortsatt «Overgang: 5 min
+(2.4 min gange)» med punktum, og «20 dager med dine egne avganger … ca. 7 av 10
+dager» selv når tallet bygger på sanntid, ikke dagene.
+
+## Endringslogg — 2026-12-07: plan B som gren i tidslinjen (`feat/planb-gren`)
+
+I det utvidede kortet (enkel visning) åpnet «Vis plan B» før en boks under
+knappen. Nå tegnes plan B som en **gren** i den loddrette tidslinjen:
+
+- **Knekken**: rett under byttet du kan miste bøyer en oransje kurve av fra
+  plan A-streken og ut til høyre. Plan A fortsetter rett ned (prikket bytte).
+- **Grenen** går nedover ved siden av resten av plan A: «Mister du byttet /
+  N av 10 dager» (med ⓘ for hvordan den er funnet), så én node per avgang
+  (klokkeslett, linjebrikke, «fra X» eller «bli sittende»), en «Gå N min»-node
+  når siste biten er gange (≥ 3 min), og flagg med ankomst og «N min senere».
+  Prikket strek = venting/gange, hel = du sitter på.
+- **Tidsskala = plan A sin, målt**: px/min = høyden fra knekken til
+  plan A-flagget (`[data-tl-dot="flag"]`) delt på minuttene. Nodene plasseres
+  etter klokkeslett, men aldri tettere enn tekstene tåler. Er plan B senere
+  fremme, står flagget så mye lavere (minst 28, høyst 280 px); samme tid gir
+  flagg på samme høyde. Første utkast hadde tak på 16 px/min — da havnet en
+  plan B som var fremme SAMTIDIG langt over plan A-flagget (lang rest med
+  bytteknapper = mange px/min). Taket er fjernet; bare ekstralengden er klemt.
+- **Ingen ekstra Entur-kall**: `usePlanBChain` (trukket ut av
+  `TransferFallbacks`) brukes av både knappen og grenen (`PlanBBranch`) med
+  samme React Query-nøkkel. Tilstanden (`planBLeg`) ligger i `TripCard`; én
+  gren om gangen, og leggene etter byttet legges i grenens venstre kolonne.
+- **Knappen svarer alltid**: «Vis plan B – fremme 12:25» / «Skjul plan B».
+  Mens den leter: grenen med «Finner plan B …». Feil eller ingen plan: melding
+  under knappen. Feilet søk (f.eks. 429 fra Entur) prøves på nytt når knappen
+  åpnes igjen — før ble feilen liggende (`retry: false`).
+- **Mobil (375 px)**: grenen er 40 % av bredden (maks 15rem); plan A står i
+  `min-w-0 flex-1`. To ting som rant over på smal bredde er rettet: stoppnavn
+  og «Perrong X» manglet mellomrom og ble ett ubrytbart ord, og «Bytt på»-
+  velgeren hadde `max-w-[16rem]` uansett bredde. Knappen brytes i to biter.
+- Plan C («Mister du det byttet også») og «Eller vent på»-alternativer vises
+  under begge strekene som før (`SimplePlanSummary`). Full visning er uendret.
+- Etter at tekstsvaret over kortene ble fjernet (c73f225) er grenen det
+  ENESTE stedet plan B vises i den enkle visningen.
+
+Testet med ekte klikk på 375 px og 1280 px (Lyderhornsveien → Øvsttun,
+7.12 ~11:15): plan B fremme 12:25 / 12:54 mot plan A 12:11 / 12:41, og en
+plan B som er fremme samtidig (flaggene på linje). `tsc` og
+`VITE_APP=reise vite build` grønne. Kringsjå → Skullerud hadde bare trygge
+bytter på søketidspunktet (ingen plan B å vise).
+
+## Endringslogg — 2026-12-07: «alle stopp» fra overgangsfilene; svaret i tekst fjernet
+
+- **«Vis hele avgangen (alle stopp)»** (`ServiceJourneyDetail`) leses av
+  overgangsfilene (`localJourneyStopStats` i `lib/transfer-data.ts`). Før:
+  to DuckDB-spørringer over alle 14 by-line-ukefilene uten datovindu; for
+  T-bane 5 var lista tom etter flere minutter, også på preview. Nå, per stopp:
+  samme avgang (stabil id + rutetid ved plattformen) → samme rutetid ved
+  plattformen ±3 min → hele linja ved plattformen; minst 3 dager før de to
+  første brukes. Rutetiden skiller ringlinjenes to passeringer. Vinduet er
+  reiseplanleggerens (`statsWindow`-prop). DuckDB bare når filene ikke dekker.
+  Målt: 43 av 43 stopp med tall på < 2,5 s, ingen DuckDB.
+- **Svaret i tekst er fjernet** (Emilie 7.12: «kan vi droppe det?»). Den
+  enkle visningen viser bare kortene, med det anbefalte øverst («Anbefalt»).
+  Valget «Svaret» i Innstillinger, `sentur_svar_tekst` og
+  `describeTripSimple` er borte. Tekst vises fortsatt når ingen avgang er
+  sikker nok eller data mangler (der finnes det ikke noe anbefalt kort).
+  `__reiseDebug` og valgregelen er uendret. NB: setningen «fremme innen X
+  fire av fem dager» (som regner med plan B) og plan B-setningen finnes nå
+  bare i kortene/plan B-visningen.
+- **«Anbefalt»-teksten på kortet er fjernet** (Emilie 7.12). Det valgte kortet
+  er fortsatt øverst og har tykkere ramme.
+
+## Endringslogg — 2026-12-06 (2): /reise laster ikke DuckDB når overgangsfilene svarer (`perf/reise-nedlasting`)
+
+Rettet de fire punktene fra målingen under. **Ny måling fant mer enn den
+første:** med 20 s venting etter svaret lastet både produksjonen og preview
+~97 MB i DuckDB-workeren per søk. Det var metodeboksens «Datagrunnlag: … ·
+N dager» (`MIN/MAX(date)` + `COUNT(DISTINCT date)` over ALLE ukefilene, satt
+i gang når DuckDB ble ledig). Hos en bruker som blir stående på sida, går
+det altså ~100 MB i bakgrunnen.
+
+- **DuckDB startes bare ved behov.** Når `transfer/index.json` har
+  `allOperators` (produksjonen), varmes DuckDB IKKE opp ved stoppvalg, og
+  backstoppen i `tripMutation` er borte (et søk fra adresselinja startet før
+  indeksen var lest og varmet DuckDB hver gang). DuckDB startes av: et søk
+  filene ikke dekker (`boardingIsCheap` usann — linje utenfor, eller et lengre
+  vindu enn 35 dager), en filoppslag som feiler (leggtider, persentiler,
+  overganger), og «Vis hele avgangen (alle stopp)» (`ServiceJourneyDetail`,
+  finnes bare i DuckDB). `duckReady` er med i nøklene til
+  `duck-leg-timing`/`duck-trip-delays`, så de regnes på nytt når DuckDB først
+  kommer.
+- **Siste datadag uten DuckDB:** `prefetchManifestDates()` leser
+  `manifest.json` (liten JSON); `latestDataDate()` faller tilbake på den, så
+  `transferCovers` fortsatt avviser utdaterte overgangsfiler.
+- **Metodeboksens datagrunnlag fra manifestet** (`useManifestDateRange`), ikke
+  DuckDB. Dagantallet er tatt bort. `upload_to_r2.py` skriver nå `minDate` i
+  manifestet (radgruppe-statistikk, som `maxDate`); uten feltet brukes ukens
+  mandag.
+- **Overgangsfilene hurtiglagres:** klienten henter shardene uten
+  `cache: "no-cache"` (URL-en har `?v=<generatedAt>`), og `upload_to_r2.py`
+  laster opp overgangs- og linjeshards med `public, max-age=31536000,
+  immutable` (`SHARD_CACHE`). Virker først når opplastingen kjører fra en
+  mappe med denne endringen og shardene er lastet opp på nytt.
+- Bakgrunnsbildet (805 KB, 3 % opasitet) og Nunito (38 KB) er fjernet;
+  lasteanimasjonen bruker sidens skrift.
+
+**Målt** (lokal bygg av grenen med `/api` mot preview, `ttfa.mjs`, 10 søk):
+DuckDB-workeren 0 KB i alle (før: ~97 MB), 1,5–4,1 MB totalt per søk.
+Samme svar som preview: alle kandidater (`dep`, `lines`, `pOnTime`,
+`pInRute`, `pMake`) og løftet identiske for Kringsjå→Skullerud,
+Lyderhornsveien→Øvsttun, Kristiansand→Arendal og Fredrikstad→Sarpsborg
+(`FULLDBG=1` lagrer hele `__reiseDebug`). NB: sammenlikn mot samme `/api`
+— produksjonens `/api/trip` er eldre og ga andre plan B-er.
 
 ## Endringslogg — 2026-12-06: ringlinjer i dataene (beslutning A); målt tid til svar på /reise
 
@@ -49,6 +383,178 @@ etter 1,1–3,0 s. Det som koster:
    `Cache-Control: no-cache` selv om URL-en har `?v=`.
 4. Nunito-fonten (38 KB) lastes i index.html; brukes bare i `bus-loading.tsx`.
 
+## Endringslogg — 2026-12-04: plan B søker også fra når du står der; «bli sittende» i ord
+
+Emilie 4.12 (Lyderhornsveien → Øvsttun, 3 → Bybanen → 70): «plan B er
+ubrukelig, må da finnes bedre enn å vente 1 halvtime?» Plan C fra Bergen
+busstasjon (mister du 610 10:40) var 610 11:10, fremme 11:41. Søket startet
+da 40-bussen er der (10:35) — og Entur gir bare FØRSTE avgang av hver linje,
+så vi fikk banen 10:41 (som du ikke rekker når du har mistet 610) og ikke
+10:48. Nå går to søk samtidig fra samme sted (`searchPlanB`): ett når bussen
+din er der (så du kan bli sittende) og ett når avgangen du mistet har gått.
+Resultat: «Bybanen 10:48 → gå fra Nesttun sentrum, fremme 11:35». Samme
+mønster lokalt for 11:32-reisen: plan C 12:34 i stedet for 12:41.
+
+«Bli sittende»-planer så ut som en ny avgang (brikke «1 10:54» fra Nesttun
+terminal). Nå står det over tidslinjen: «Bli sittende på Bybanen 1 til
+Nesttun sentrum og gå derfra (24 min)», og under: «Du er på Bybanen 1
+allerede» (`FallbackStep.stayOn`).
+
+**Fasit for plan B (`pipeline/usertest/planb_oracle.mjs`).** I stedet for å
+rette plan B sak for sak når Emilie finner en dårlig en: sveipet lagrer hva
+appen faktisk søkte og valgte (`window.__planBDebug` → `rec.planB` i
+`sweep-*.jsonl`), og fasiten søker samme situasjon med rå kraft — fra hvert
+stopp bussen din går videre til (opptil 12 stopp / 45 min), og fra
+byttestedet 1, 3, 6, 11 og 16 min etter avgangen du mistet, alle med
+`listAll` — og tar den tidligste ankomsten. Den sjekker også plan C (søk fra
+plan B sitt bytte). Avvik ≥ 3 min flagges begge veier: dårligere enn fasiten
+(et hull i søket) eller BEDRE (appen lover noe som ikke går).
+```
+SWEEP_BASE=http://localhost:5006 node pipeline/usertest/sweep.mjs
+node pipeline/usertest/planb_oracle.mjs            # siste sveip med planB
+```
+Første kjøring fant straks en umulig plan: mistet du 70 kl. 07:00 på Nesttun
+terminal, lovet appen 16E kl. 07:00 fra samme holdeplass (fremme 07:21).
+`planBCandidates` godtok avganger `>=` tidspunktet du mistet; nå må de gå
+minst 1 min etter.
+
+Full kjøring (14 reiser med bytter, 76 bytter, 843 Entur-kall) ga 16 avvik.
+Tre generelle grep, ingen spesialtilfeller:
+
+1. **Bussen din er sen når du mister byttet.** Både appen og fasiten regnet
+   «bli sittende» som om bussen var i rute videre — fasiten «fant» f.eks. «bli
+   sittende til Solbakken og ta 1 kl. 22:46» (29–43 min bedre), som bare går om
+   bussen er i rute. Mister du byttet, er bussen minst så sen at den er på
+   byttestedet når avgangen går (`missedMs - whenIso`), og like sen videre.
+   Bli sittende til målet: fremme så mye senere. Bytte lenger fram: det må
+   rekkes med forsinkelsen + gange + 1 min, ellers forkastes forslaget.
+2. **Plan C er et ekte søk** fra reservens eget bytte (`planBQueryFor(best,
+   tIdx, q.banned)`), samme som Plan B-knappen og delt via
+   `planBSearchCache`. Før ble den plukket fra plan B-søkets andre forslag
+   (`nextAfterPlanB`, fjernet): 7 min for sen to ganger, og 3 og 6 min
+   umulig tidlig to ganger (Oslo lufthavn).
+3. Avganger i samme minutt som den du mistet (over).
+
+Etter: 68 bytter, **6 avvik, ingen i plan C**. Det som står igjen er «bli
+sittende og bytt/gå lenger fram» der Entur bare viser forslaget når bussen er
+i rute: med forsinkelsen blir et annet forslag best, men det har Entur ikke
+gitt oss (første avgang per linje). 3–5 min i Bergen/Oslo; 15–29 min i
+Tønsberg, der fasiten blir sittende og går 45 min (ren gange fra byttestedet
+er sperret over 3,25 km, gange etter bussen er det ikke).
+
+**Kostnad: ett reisesøk sender nå opptil ~41 Entur-kall** (målt: Oslo natt,
+41 kall på 5 s; Bergen–Straume uten bytter: 5). To søk per bytte (fra 4.12)
+og plan C per reservebytte. Lokalt sperrer `tripLimiter` (40/min) — sveipet
+fikk 429 på reiser som kom rett etter en stor en. Produksjonen (Cloudflare)
+har ingen egen grense, men Enturs grense gjelder.
+
+## Endringslogg — 2026-12-02 (2): plan B som ett Entur-søk; samleforespørsel prøvd og forkastet
+
+Emilie: «har du laget en ny edge case-håndtering for plan B nå?» — ja
+(`nextSameLineCandidate`), og den er fjernet igjen. Plan B er nå ÉN generell
+spørring (`searchPlanB` i `trip-planner.tsx`), brukt både av reserven bak
+poengsummen og av Plan B-knappen:
+
+- Søkes fra holdeplassen der bussen du sitter på stopper, på tidspunktet den
+  er der, med avgangen du mistet bannet (`banned.serviceJourneys`). Da kan
+  Entur «gå på» bussen du allerede sitter i — å bli sittende er bare «ta
+  samme buss videre». Vi søker ikke fra hvert stopp langs bussen; Entur
+  prøver selv alle stopp langs alle linjer.
+- `timetableView: false` («jeg står her nå og vil fram så fort som mulig»),
+  `walkReluctance: 1`, `transferSlack` = vår 1 min.
+- `itineraryFilters.debug: limitToNumOfItineraries`: Enturs etterfiltre
+  (transit-vs-walk, similar-legs) kastet de beste svarene. Entur kaller
+  parameteren «for testing» — forsvinner den, får vi færre forslag, ikke feil.
+- Vi velger selv: tidligst fremme (hele minutter), kollektivt foran gange,
+  samme linje som du mistet. Forslag som går før avgangen du mistet er ikke
+  med, unntatt å bli sittende. Ren gange starter avgangen + 1 min, høyst
+  ~3,3 km gangvei.
+- Plan C (knappen): samme søk fra der plan B sitt bytte ryker. Reserven bak
+  poengsummen bruker i stedet neste forslag fra samme svar (ingen ekstra
+  runde) — kan avvike noen minutter (Hopstangen: 13:58 mot 14:01).
+
+Resultater (3.12): mister du 610 på Hopstangen → «blir sittende på buss 20 og
+bytter til buss 29 på Nesttun», fremme 13:54 (før: neste 20, 14:13). Mister du
+Bybanen 17:05 → 1 17:10 → 610 17:15 → gå, fremme 17:53 (før: 18:41, og 18:01
+med spesialtilfellet).
+
+**Flere søk i én forespørsel — prøvd og forkastet for fart.** `POST /api/trip`
+tar `{ batch: [søk, …] }` (høyst 12) og svarer `{ results: [...] }`, og
+spørringen bygges nå i `shared/trip-query.ts`, felles for Express og workeren
+(de var to ulike kopier). Men Entur kjører søkene i en samleforespørsel etter
+hverandre. Målt mot preview, 12 runder: ett søk 546 ms, tre søk sendt
+samtidig 487 ms, de samme tre i én samleforespørsel 1000 ms (median). Første
+måling (765 mot 1210 ms) sammenliknet med søk etter hverandre, ikke samtidig,
+og sveipet med samleforespørsler var tregere (søk 16–36: 68 s mot 52 s).
+Appen sender derfor hvert søk for seg, samtidig: plan A sine tre (standard,
+0 og 300 s — 300-søket venter ikke lenger på hovedsvaret, men brukes fortsatt
+bare når hovedsvaret har et knapt bytte), og ett plan B-søk per bytte. Plan
+B-knappen gjenbruker reservens svar. `batch` står igjen i API-et, ubrukt.
+
+Ikke målt: om Entur teller en samleforespørsel som ett søk eller flere mot
+kvoten. Hente plan B først ved klikk? Nei — reserven inngår i poengsummen og
+anbefalingen på lukkede kort. Selve søket tar 0,3–0,6 s (av og til 2 s).
+
+## Endringslogg — 2026-12-02: reisekort som hos Entur, med poengsum
+
+Emilie: «det er komplett overveldende med så mye tekst når man skal vurdere
+forslagene». Kortene i enkel visning følger nå Entur sine resultatkort:
+«Fra <påstigning>» og reisetid øverst, linjebrikker (svarte, vår stil) med
+avgangstid under, prikket strek til et flagg med ankomsttiden. Sanntid som
+avviker fra rutetiden vises rød med rutetiden strøket. Gange ≥ 3 min vises
+som «N min». Under streken står ÉN poengsum og høyst én kort merknad.
+
+**Poengsummen** (`TripCard`, `ON_SCHEDULE_SLACK_MIN` = 2): «N av 10 dager i
+rute» = P(fremme høyst 2 min etter ankomsttiden på kortet), med risikoen for å
+miste byttene og reserven regnet inn (`mixtureCdf(mixN, 2)`). Samme tall
+uansett søketidspunkt, også ved «Fremme kl.» (Emilie: fristen styrer
+rekkefølgen og anbefalingen, ikke poengsummen — det anbefalte kortet kan
+derfor ha lavere tall enn et tidligere forslag). «N» = `floor(10p + 0,25)`, så 10 av 10 krever
+97,5 %. Prikkfarge: ≥ 8 grønn, 5–7 gul, ≤ 4 rød. `pInRute` ligger i
+`P80Report` og i `__reiseDebug.candidates`.
+
+Det som før sto som egne merker (byttets risiko og grunnlag, plan B, «med
+flaks», anslått etter linjetype, Bybanen AS-tall) ligger i forklaringen bak
+tallet (trykk). Synlig merknad bare for: byttet ryker ofte (regn med plan B-
+tiden), mangler data om byttet, mangler data for en strekning. «Rekker du …»
+(sammenslåtte varianter) og belegg er flyttet inn i det utvidede kortet.
+Full visning er uendret.
+
+**Utvidet kort, første forenkling (samme dag, Emilie):** prosenten for byttet
+er selve knappen til overgangsanalysen (egen «Overgangsanalyse»-knapp er
+borte, også i full visning). Plan B ligger bak en knapp «Plan B – fremme
+HH:MM» og vises som linjebrikker med tider, som kortene; «Søkt fra … er sen»
+er flyttet inn i et info-ikon, «Å gå er alltid vurdert» er strøket, og
+«ingen historikk for dine egne avganger» heter «mangler historikk». 
+
+**Loddrett tidslinje (samme dag):** utvidet kort i enkel visning er en
+tidslinje som hos Entur — tid til venstre (sanntid rød, rutetid strøket),
+hel strek når du sitter på, prikket ved gange og bytte, «N stopp · M min»
+som brett-ut, linjebrikken åpner hele avgangen. Byttet (prosent, «Bytt på»,
+Plan B) står under stoppet du bytter på. P80 vises bare ved målet, i ord:
+«Fremme innen HH:MM på 4 av 5 dager» (ikke røde tall per stopp). Full
+visning er uendret.
+
+**Byttemargin 1 min (Emilie):** «rekker byttet» = fremme minst gangtid + 1 min
+før neste går (`TRANSFER_MARGIN_MIN`, var 2). Gjelder prosenten, poengsummen,
+P80 og plan B; metodesiden er oppdatert.
+
+**Plan B: neste avgang av samme linje (Emilie):** mister du Bybanen, er plan B
+først «neste bane, resten som før» (`nextSameLineCandidate`, departures-API) —
+Entur foreslår den ikke når den ender med gange, og ga i stedet 1 18:00 → 70
+(fremme 18:41). Rekker neste avgang ikke et senere bytte, går du fra der du
+går av (17:10-banen + 28 min gange fra Nesttun: fremme 18:01). Har plan B
+selv et bytte som ryker, søkes neste plan fra DET byttestedet (gange fra
+Nesttun), ikke fra det første. Både kortets reserve (poengsum/«regn med») og
+Plan B-knappen bruker det. Ikke sett ende til ende: «neste bane rekker 71»
+(Emilies 17:07-reise 2.12) — rutetiden 3.12 ga ikke det forslaget. Åpne punkter:
+brukertester.md 65 (tre slags tider i samme kort) og 66 (bli sittende på
+bussen som plan B). Skjermbilder: `shot.mjs … --click "Plan B" --focus
+"Mister du byttet"`.
+
+Nytt verktøy: `node pipeline/usertest/shot.mjs "<url>" [ut.png] [--expand N]
+[--wide]` — skjermbilde av resultatlista i hodeløs Chrome på 375 px
+(nettleserpanelet klipper høyre kant ved mobilemulering).
 
 ## Endringslogg — 2026-12-01 (2): brukertest mot produksjon, reservens eget bytte
 

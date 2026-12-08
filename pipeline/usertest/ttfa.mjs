@@ -111,6 +111,8 @@ for (const [id, from, to, time] of CASES) {
     if (marks.debug && el - stableSince > 6000 && el - marks.debugLast > 6000) break;
   }
   await sleep(20000);
+  // FULLDBG=1: hele window.__reiseDebug til slutt (for å sammenlikne svar).
+  const full = process.env.FULLDBG ? await cdp.evaluate(`JSON.stringify(window.__reiseDebug ?? null)`).catch(() => null) : null;
   const reqs = new Map();
   for (const e of cdp.events) {
     if (e.method === "Network.requestWillBeSent") reqs.set(e.params.requestId, { url: e.params.request.url, start: e.at - t0, worker: !!e.sessionId });
@@ -118,11 +120,11 @@ for (const [id, from, to, time] of CASES) {
     if (e.method === "Network.loadingFinished") { const r = reqs.get(e.params.requestId); if (r) { r.end = e.at - t0; r.bytes = e.params.encodedDataLength; } }
     if (e.method === "Network.loadingFailed") { const r = reqs.get(e.params.requestId); if (r) { r.end = e.at - t0; r.failed = e.params.errorText; } }
   }
-  const rec = { id, url, marks, snaps, reqs: [...reqs.values()] };
+  const rec = { id, url, marks, snaps, dbg: lastDbg, full: full ? JSON.parse(full) : undefined, reqs: [...reqs.values()] };
   results.push(rec);
   const kb = Math.round(rec.reqs.reduce((a, r) => a + (r.bytes ?? 0), 0) / 1024);
   const wkb = Math.round(rec.reqs.filter((r) => r.worker).reduce((a, r) => a + (r.bytes ?? 0), 0) / 1024);
-  console.log(id.padEnd(16), JSON.stringify(marks), `${rec.reqs.length} req, ${kb} KB (worker ${wkb} KB)`);
+  console.log(id.padEnd(16), JSON.stringify(marks), `${rec.reqs.length} req, ${kb} KB (worker ${wkb} KB)`, lastDbg);
   if (!shared) await cdp.close();
   await sleep(5000);
 }

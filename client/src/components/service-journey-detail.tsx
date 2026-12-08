@@ -11,11 +11,13 @@
 // ---------------------------------------------------------------------------
 
 import { useMemo } from "react";
+import { warmupDuckDB } from "@/hooks/use-duckdb";
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { BusLoading } from "@/components/bus-loading";
 import { cn } from "@/lib/utils";
-import { escSql, type DuckQueryFn } from "@/lib/trip-shared";
+import { escSql, type DuckQueryFn, type ResolvedStatsWindow } from "@/lib/trip-shared";
+import { localJourneyStopStats } from "@/lib/transfer-data";
 
 type SjCall = {
   quayRef: string | null;
@@ -48,6 +50,21 @@ type SjStopStat = {
   n: number;
   source: "sj" | "line";
 };
+
+const OSLO_HM = new Intl.DateTimeFormat("nb-NO", {
+  timeZone: "Europe/Oslo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+/** Minutter etter midnatt i norsk tid — samme som aimed_* i dataene. */
+function osloMinutes(iso: string | null): number | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = OSLO_HM.formatToParts(d);
+  const h = Number(parts.find((x) => x.type === "hour")?.value);
+  const m = Number(parts.find((x) => x.type === "minute")?.value);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+}
 
 function fmtHM(iso: string | null): string {
   if (!iso) return "—";
@@ -96,6 +113,7 @@ export function ServiceJourneyDetail({
   showPct,
   duckReady,
   duckQuery,
+  statsWindow,
 }: {
   sjId: string;
   dateIso: string; // ISO for avgangen (brukes for dato i SJ-spørringen)
@@ -107,6 +125,8 @@ export function ServiceJourneyDetail({
   showPct: { p50: boolean; p80: boolean; p95: boolean };
   duckReady: boolean;
   duckQuery: DuckQueryFn;
+  /** Reiseplanleggerens statistikkvindu — samme utvalg som resten av kortet. */
+  statsWindow: ResolvedStatsWindow;
 }) {
   const date = dateIso.slice(0, 10);
   const { data: sj, isLoading, isError } = useQuery<SjResponse>({
@@ -115,29 +135,52 @@ export function ServiceJourneyDetail({
     staleTime: 60_000,
   });
 
-  // Per-stopp P50/P80/P95 fra DuckDB: helst for akkurat denne avgangen
-  // (service_journey_id), ellers for linjen ved stoppet (bredest dekning).
+  // Per-stopp P50/P80/P95 — fra overgangsfilene (2026-12-07), DuckDB bare
+  // når filene ikke dekker linja eller vinduet.
   //
-  // GATET PÅ `open`, IKKE `active` (endret 2026-08-16). Disse spørringene går
-  // mot `by-line`-familien, mens reiseplanleggeren bare primer `by-stop` — så
-  // den FØRSTE av dem betaler hele footer-lesingen for den andre filfamilien
-  // om igjen. Målt på preview mot R2: 46,2 s for den første, 2,5 s for de
-  // påfølgende. Å forhåndshente det for hvert legg i hvert utvidede kort la
-  // altså 46 s med worker-tid foran alt brukeren faktisk venter på, for å
-  // spare et klikk. Entur-kallet over prefetches fortsatt på `active` — det
-  // er et vanlig HTTP-kall og koster ikke DuckDB-worker'en noe.
-  // Stoppene denne avgangen faktisk innom — brukes til å begrense
-  // linje-fallbacken under. Uten den ba vi om HELE linjen ved ALLE stopp.
+  // Før gikk dette rett til DuckDB: først «akkurat denne avgangen» over ALLE
+  // by-line-ukefilene (14, uten datovindu), så linja ved stoppene. For T-bane 5
+  // var lista fortsatt tom etter flere minutter (6.12), både på preview og
+  // med DuckDB ferdig lastet. Filene gir én shard per plattform, hentet
+  // samtidig, og rutetiden skiller passeringene på ringlinjer.
+  //
+  // Gatet på `open`: Entur-kallet over prefetches på `active`, tallene først
+  // når lista åpnes.
   const journeyQuays = useMemo(
     () => Array.from(new Set((sj?.calls ?? []).map((c) => c.quayRef).filter((q): q is string => !!q))),
     [sj],
   );
+  const callSpecs = useMemo(
+    () => (sj?.calls ?? []).map((c) => ({
+      quayRef: c.quayRef,
+      aimedArrMin: osloMinutes(c.aimedArrival),
+      aimedDepMin: osloMinutes(c.aimedDeparture),
+    })),
+    [sj],
+  );
+  const windowKey = `${statsWindow.dateFrom ?? ""}|${statsWindow.dateTo ?? ""}|${(statsWindow.dayTypes ?? []).join(",")}`;
 
-  const { data: statMap } = useQuery<Map<string, SjStopStat>>({
-    queryKey: ["duck-sj-stops-full", sjId, lineRef ?? "", journeyQuays.length],
-    enabled: open && duckReady && journeyQuays.length > 0,
+  const { data: statList, isFetching: statsFetching } = useQuery<Array<SjStopStat | null> | null>({
+    // duckReady med: dekker ikke filene, startes DuckDB, og lista regnes på nytt
+    // når den er klar.
+    queryKey: ["sj-stops-full", sjId, lineRef ?? "", journeyQuays.length, windowKey, duckReady],
+    enabled: open && journeyQuays.length > 0,
     staleTime: Infinity,
     queryFn: async () => {
+      if (lineRef) {
+        const local = await localJourneyStopStats(callSpecs, sjId, lineRef, statsWindow).catch(() => null);
+        if (local) return local;
+      }
+      if (!duckReady) {
+        warmupDuckDB();
+        return null; // regnes på nytt når DuckDB er klar (duckReady i nøkkelen)
+      }
+      const map = await duckStats();
+      return (sj?.calls ?? []).map((c) => (c.quayRef ? map.get(c.quayRef) ?? null : null));
+    },
+  });
+
+  async function duckStats(): Promise<Map<string, SjStopStat>> {
       const map = new Map<string, SjStopStat>();
       const cols = `
         PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY delay_departure_min) AS p50_dep,
@@ -174,8 +217,7 @@ export function ServiceJourneyDetail({
         }
       }
       return map;
-    },
-  });
+  }
 
   if (!open) return null;
 
@@ -190,7 +232,8 @@ export function ServiceJourneyDetail({
     return <div className="py-3 pl-4 text-xs text-muted-foreground">Fant ikke stopplisten for denne avgangen.</div>;
   }
 
-  const anySj = Array.from(statMap?.values() ?? []).some((s) => s.source === "sj");
+  const anySj = (statList ?? []).some((s) => s?.source === "sj");
+  const anyStat = (statList ?? []).some((s) => s != null);
   const anyPct = showPct.p50 || showPct.p80 || showPct.p95;
 
   return (
@@ -204,7 +247,7 @@ export function ServiceJourneyDetail({
         {showPct.p50 && <span className="text-amber-500">~P50</span>}
         {showPct.p80 && <span className="text-red-500/80">P80</span>}
         {showPct.p95 && <span className="text-violet-500/80">P95</span>}
-        {statMap && statMap.size > 0 && (
+        {anyStat && (
           <span className="italic">
             {anySj ? "statistikk for akkurat denne avgangen" : "statistikk for linjen ved hvert stopp"}
           </span>
@@ -218,7 +261,7 @@ export function ServiceJourneyDetail({
           const rtDelta = c.realtime && aimed && expected
             ? Math.round((new Date(expected).getTime() - new Date(aimed).getTime()) / 60000)
             : null;
-          const stat = c.quayRef ? statMap?.get(c.quayRef) : null;
+          const stat = statList?.[i] ?? null;
           const p50 = isLast ? stat?.p50_arr : stat?.p50_dep;
           const p80 = isLast ? stat?.p80_arr : stat?.p80_dep;
           const p95 = isLast ? stat?.p95_arr : stat?.p95_dep;
@@ -283,7 +326,10 @@ export function ServiceJourneyDetail({
           Kryss av P50/P80/P95 over resultatlista for å vise historiske estimater per stopp.
         </p>
       )}
-      {duckReady && (!statMap || statMap.size === 0) && (
+      {anyPct && (statsFetching || statList === null) && !anyStat && (
+        <p className="text-[10px] text-muted-foreground/60 italic mt-1.5">Henter historikken for stoppene …</p>
+      )}
+      {statList != null && !statsFetching && !anyStat && (
         <p className="text-[10px] text-muted-foreground/60 italic mt-1.5">
           Ingen historiske observasjoner for denne linjen ennå — kun rutetider og sanntid vises.
         </p>

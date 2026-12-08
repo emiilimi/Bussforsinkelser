@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { buildTripQuery, splitTripResponse } from "@shared/trip-query";
 import { firstFallbackHit, withCityCentre, dedupeGeocoder } from "@shared/geocoder-text";
 import { createServer, type Server } from "http";
 import { subDays, format } from "date-fns";
@@ -753,13 +754,6 @@ export async function registerRoutes(
   const TRIP_CACHE_MAX = 200;               // max entries before oldest evicted
   const tripCache = new Map<string, { data: any; expiry: number }>();
 
-  function tripCacheKey(from: string, to: string, dateTime: string): string {
-    // Bucket by 5-minute window so near-identical queries share cache
-    const d = new Date(dateTime);
-    const bucket = Math.floor(d.getTime() / (5 * 60_000));
-    return `${from}|${to}|${bucket}`;
-  }
-
   function tripCacheGet(key: string): any | null {
     const entry = tripCache.get(key);
     if (!entry) return null;
@@ -795,202 +789,33 @@ export async function registerRoutes(
    *   maximumTransfers?: number,    // max transfers (default unlimited)
    *   numTripPatterns?: number,     // results to return (default 5, max 10)
    *   wheelchairAccessible?: boolean,
-   *   searchWindow?: number,        // seconds to search (widens time range)
+   *   searchWindow?: number,        // minutes to search (widens time range)
+   *   timetableView?, bannedServiceJourneys?, walkReluctance?, itineraryDebug?  // plan B, se shared/trip-query.ts
+   *   eller { batch: [søk, …] } → { results: [...] }
    * }
    *
    * Proxies to Entur Journey Planner v3 GraphQL API.
    * Results cached 5 min per (from, to, time-bucket).
    */
   app.post("/api/trip", tripLimiter, async (req, res) => {
-    const {
-      from, to, when,
-      arriveBy,
-      transportModes,
-      accessMode,
-      egressMode,
-      directMode,
-      walkSpeed,
-      transferSlack,
-      maximumTransfers,
-      numTripPatterns,
-      wheelchairAccessible,
-      searchWindow,
-      pageCursor,
-      walkOnly,
-    } = req.body ?? {};
-
-    if (!from || !to) {
-      return res.status(400).json({ error: "from and to required (Location object or NSR:StopPlace string)" });
-    }
-
-    // from/to can be: string (legacy, NSR:StopPlace) or { place: "..." } or { coordinates: {latitude, longitude}, name: "..." }
-    const fromLocation = typeof from === "string" ? { place: from } : from;
-    const toLocation = typeof to === "string" ? { place: to } : to;
-
-    const dateTime = when || new Date().toISOString();
-    // pageCursor: ugjennomsiktig Entur-token for tidligere/senere-paginering.
-    // Konservativt tegnsett så den ikke kan injiseres som GraphQL.
-    const safePageCursor =
-      typeof pageCursor === "string" && /^[A-Za-z0-9+/=_-]{1,512}$/.test(pageCursor)
-        ? pageCursor
-        : null;
-    // Cache key includes all parameters that affect the query result.
-    // Normalize undefined → null so JSON.stringify produces stable, distinguishable
-    // keys (without normalization, `{ dm: undefined }` serializes to `{}`, colliding
-    // with calls that intentionally omit directMode).
-    const filterFingerprint = JSON.stringify({
-      f: fromLocation, t: toLocation,
-      m: transportModes ?? null,
-      ab: arriveBy ?? null,
-      ws: walkSpeed ?? null,
-      ts: transferSlack ?? null,
-      mt: maximumTransfers ?? null,
-      wc: wheelchairAccessible ?? null,
-      sw: searchWindow ?? null,
-      np: numTripPatterns ?? null,
-      am: accessMode ?? null,
-      em: egressMode ?? null,
-      dm: directMode ?? null,
-      wo: walkOnly === true,
-      pc: safePageCursor,
-    });
-    const cacheKey = tripCacheKey(
-      JSON.stringify(fromLocation), JSON.stringify(toLocation), dateTime
-    ) + "|" + filterFingerprint;
-
-    // Check cache first
+    // Spørringen bygges i shared/trip-query.ts (felles med workeren). Body er
+    // ett søk eller `{ batch: [søk, …] }` → `{ results: [...] }`.
+    const built = buildTripQuery(req.body);
+    if ("error" in built) return res.status(400).json({ error: built.error });
+    // Fingeravtrykket inneholder eksakt dateTime — ingen 5-min-bøtter, da et
+    // plan B-søk kl. 13:30:00 og 13:32:00 gir ulike svar.
+    const cacheKey = built.fingerprint;
     const cached = tripCacheGet(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
-
-    // Build transport modes array — default: all common transit modes.
-    // Whitelist-valider — verdiene interpoleres direkte i GraphQL-dokumentet.
-    const VALID_TRANSPORT_MODES = new Set([
-      "bus", "tram", "rail", "metro", "water", "coach",
-      "air", "cableway", "funicular", "lift", "trolleybus", "monorail",
-    ]);
-    const safeModes = Array.isArray(transportModes)
-      ? transportModes.filter((m: unknown): m is string => typeof m === "string" && VALID_TRANSPORT_MODES.has(m))
-      : [];
-    const modes = safeModes.length > 0
-      ? safeModes
-      : ["bus", "tram", "rail", "metro", "water", "coach"];
-    // walkOnly: bare gange — se functions/api/trip.ts.
-    const transportModesGql = walkOnly === true
-      ? ""
-      : modes.map((m: string) => `{ transportMode: ${m} }`).join(", ");
-
-    // Build modes block — accessMode/egressMode default to "foot" (required for coordinate-based locations).
-    // Whitelist-valider — interpoleres direkte i GraphQL-dokumentet.
-    const VALID_STREET_MODES = new Set([
-      "foot", "bicycle", "bike_park", "bike_rental", "scooter_rental",
-      "car", "car_park", "car_pickup", "car_rental", "carpool", "flexible",
-    ]);
-    const safeStreet = (v: unknown, fallback: string | null): string | null =>
-      typeof v === "string" && VALID_STREET_MODES.has(v) ? v : fallback;
-    const accessModeGql = `accessMode: ${safeStreet(accessMode, "foot")}`;
-    const egressModeGql = `egressMode: ${safeStreet(egressMode, "foot")}`;
-    const safeDirect = safeStreet(directMode, null);
-    const directModeGql = safeDirect ? `directMode: ${safeDirect}` : "";
-    const modesBlock = [
-      `transportModes: [${transportModesGql}]`,
-      accessModeGql,
-      egressModeGql,
-      directModeGql,
-    ].filter(Boolean).join(", ");
-
-    // Build optional parameters
-    const optionals: string[] = [];
-    if (arriveBy === true) optionals.push("arriveBy: true");
-    if (typeof walkSpeed === "number") optionals.push(`walkSpeed: ${walkSpeed}`);
-    if (typeof transferSlack === "number") optionals.push(`transferSlack: ${transferSlack}`);
-    if (typeof maximumTransfers === "number") optionals.push(`maximumTransfers: ${maximumTransfers}`);
-    if (wheelchairAccessible === true) optionals.push("wheelchairAccessible: true");
-    if (typeof searchWindow === "number") optionals.push(`searchWindow: ${searchWindow}`);
-    const numPatterns = Math.min(Number(numTripPatterns) || 5, 12);
-    optionals.push(`numTripPatterns: ${numPatterns}`);
-    if (safePageCursor) optionals.push("pageCursor: $pageCursor");
-
-    const cursorDecl = safePageCursor ? ", $pageCursor: String" : "";
-    const query = `
-      query trip($from: Location!, $to: Location!, $dateTime: DateTime!${cursorDecl}) {
-        trip(
-          from: $from
-          to: $to
-          dateTime: $dateTime
-          modes: { ${modesBlock} }
-          ${optionals.join("\n          ")}
-        ) {
-          nextPageCursor
-          previousPageCursor
-          tripPatterns {
-            expectedStartTime
-            expectedEndTime
-            aimedStartTime
-            aimedEndTime
-            duration
-            legs {
-              mode
-              transportSubmode
-              fromPlace {
-                name
-                quay { id name publicCode latitude longitude }
-              }
-              toPlace {
-                name
-                quay { id name publicCode latitude longitude }
-              }
-              line {
-                id
-                publicCode
-                name
-              }
-              expectedStartTime
-              expectedEndTime
-              aimedStartTime
-              aimedEndTime
-              realtime
-              duration
-              distance
-              pointsOnLink { points }
-              intermediateQuays {
-                id
-                name
-                publicCode
-                latitude
-                longitude
-              }
-              serviceJourney {
-                id
-                passingTimes {
-                  quay { id name stopPlace { id } }
-                  departure { time dayOffset }
-                  arrival { time dayOffset }
-                }
-              }
-            }
-          }
-        }
-      }
-    `;
+    if (cached) return res.json(cached);
 
     try {
-      const variables: Record<string, unknown> = {
-        from: fromLocation,
-        to: toLocation,
-        dateTime,
-      };
-      if (safePageCursor) variables.pageCursor = safePageCursor;
-      console.log("[trip] Query:", JSON.stringify({ from: fromLocation, to: toLocation, dateTime, modes: modes.join(","), optionals }));
-
       const response = await fetch("https://api.entur.io/journey-planner/v3/graphql", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "ET-Client-Name": "emiliemoldestad-sentur",
         },
-        body: JSON.stringify({ query, variables }),
+        body: JSON.stringify({ query: built.query, variables: built.variables }),
       });
 
       if (!response.ok) {
@@ -1006,11 +831,10 @@ export async function registerRoutes(
       if (data.errors) {
         console.error("[trip] GraphQL errors:", JSON.stringify(data.errors).slice(0, 500));
       }
-      const patternCount = data?.data?.trip?.tripPatterns?.length ?? 0;
-      console.log("[trip] Result: %d patterns", patternCount);
-
-      tripCacheSet(cacheKey, data);
-      return res.json(data);
+      const out = built.batch ? splitTripResponse(data, built.n) : data;
+      console.log("[trip] %d søk i én forespørsel", built.n);
+      tripCacheSet(cacheKey, out);
+      return res.json(out);
     } catch (err: any) {
       console.error("[trip] Entur unreachable:", err?.message);
       return res.status(502).json({ error: "Reisetjenesten er ikke tilgjengelig akkurat nå." });

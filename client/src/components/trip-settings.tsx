@@ -3,7 +3,7 @@
  * i nettleseren — i motsetning til «Flere filtre», som gjelder ett søk.
  *
  * Skillet: hører valget til DEG (hvor fort du går, om du heller løper enn
- * venter, om du vil ha svaret i tekst), står det her. Hører det til REISEN
+ * venter, hvor lang tid du vil ha til å bytte), står det her. Hører det til REISEN
  * (transportmidler, maks overganger, statistikkperiode), står det i filtrene.
  * Framtidige valg av samme slag (vekting: få bytter / kortest reisetid /
  * kortest gange, sykkel på T-banen) hører også hjemme her.
@@ -64,8 +64,8 @@ function Speed({ label, value, min, max, step, unit, onChange, help }: {
 }
 
 export function TripSettings(props: {
-  answerText: boolean; setAnswerText: (on: boolean) => void;
-  risky: boolean; setRisky: (on: boolean) => void;
+  /** «Tid til å bytte», 0–10 min. 0 = også knappe bytter, 2 = Enturs standard. */
+  byttetid: number; setByttetid: (v: number) => void; onByttetidCommit: () => void;
   walkSpeedKmh: number; setWalkSpeedKmh: (v: number) => void;
   sprintSpeedKmh: number; setSprintSpeedKmh: (v: number) => void;
   wheelchair: boolean; setWheelchair: (on: boolean) => void;
@@ -84,22 +84,47 @@ export function TripSettings(props: {
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Choice
-          label="Svaret"
-          value={p.answerText ? "text" : "cards"}
-          options={[["text", "Tekst og kort", "«Dra kl. …» med forklaring"], ["cards", "Bare kortene", "det anbefalte øverst"]] as const}
-          onChange={(v) => p.setAnswerText(v === "text")}
-        />
-        <Choice
-          label="Knappe bytter"
-          value={p.risky ? "on" : "off"}
-          options={[["on", "Vis dem", "også under 2 min"], ["off", "Skjul dem", "bare Enturs 2 min"]] as const}
-          onChange={(v) => p.setRisky(v === "on")}
-          help={<>Tar med bytter med under 2 min margin når vår statistikk sier at de holder, og
-            viser hvor tidlig du er fremme hvis du rekker et usikkert bytte («med flaks»).
-            I testene våre ga det 2–6 min senere avreise på hver sjette reise. Koster ett
-            ekstra søk hos Entur.</>}
-        />
+        <div className="space-y-1.5">
+          <div className="text-sm font-medium flex items-center gap-1">
+            Tid til å bytte: <span className="font-mono">{p.byttetid} min</span>
+            <InfoTip>
+              Minste tid fra du er fremme til neste avgang går, når Entur setter sammen
+              reiseforslag. <strong>0 min</strong> tar også med de knappe byttene: Entur søker
+              med sine vanlige 2 min, og vi søker i tillegg med 0 min og viser hvor tidlig du
+              er fremme hvis du rekker et knapt bytte («med flaks»). <strong>2 min</strong> er
+              Enturs standard alene. Høyere tall gir færre, men romsligere bytter.
+            </InfoTip>
+          </div>
+          <div className="pt-1 px-1">
+            <Slider
+              value={[p.byttetid]}
+              onValueChange={(v) => p.setByttetid(v[0])}
+              onValueCommit={() => p.onByttetidCommit()}
+              min={0} max={10} step={1}
+              aria-label="Tid til å bytte i minutter"
+            />
+            {/* Merkene står der verdien står på glideren (knotten er 16 px,
+                så midten går fra 8 px til bredden − 8 px). */}
+            <div className="relative mt-1 h-4 font-mono text-[11px] text-muted-foreground" aria-hidden>
+              {[0, 2, 5, 10].map((v) => (
+                <span key={v} className="absolute -translate-x-1/2 whitespace-nowrap"
+                  style={{ left: `calc(8px + (100% - 16px) * ${v / 10})` }}>
+                  {v}
+                </span>
+              ))}
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {p.byttetid === 0
+              ? "Også knappe bytter (vist «med flaks»)."
+              : p.byttetid === 2
+                ? "Enturs standard, uten de knappe byttene."
+                : p.byttetid === 1
+                  ? "Minst 1 min til å bytte."
+                  : `Minst ${p.byttetid} min til å bytte.`}
+            {p.hasResults && " Søker på nytt når du slipper."}
+          </p>
+        </div>
         <Speed label="Gangfart" value={p.walkSpeedKmh} min={2} max={8} step={0.1} unit="km/t"
           onChange={p.setWalkSpeedKmh}
           help="Brukes av Entur for gangen mellom holdeplasser, og av oss for å regne på byttene. Vanlig gange er rundt 5 km/t." />

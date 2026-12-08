@@ -87,6 +87,18 @@ export function useTransferIndex(): TransferIndex | null {
   return data ?? null;
 }
 
+/** Som useTransferIndex, men sier også om lesingen er ferdig (`settled`):
+ *  null + settled = indeksen mangler eller feilet, null + !settled = lastes. */
+export function useTransferIndexState(): { index: TransferIndex | null; settled: boolean } {
+  const { data, isFetched } = useQuery({
+    queryKey: ["transfer-index"],
+    queryFn: fetchTransferIndex,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return { index: data ?? null, settled: isFetched };
+}
+
 /** MÅ være lik shard_of() i pipeline/transfer_shards.py. */
 export function transferShardOf(quayRef: string, shards: number): number {
   return crc32(quayRef) % shards;
@@ -110,7 +122,11 @@ function fetchShard(idx: TransferIndex, shard: number): Promise<TransferShard | 
   const url = `${PARQUET_BASE}/${idx.path}/${shard}.json?v=${encodeURIComponent(idx.generatedAt)}`;
   let p = shardCache.get(url);
   if (!p) {
-    p = fetch(url, { cache: "no-cache" })
+    // Vanlig cache, ikke "no-cache": URL-en bærer ?v=<generatedAt>, så innholdet
+    // på en gitt URL endres ikke. Med "no-cache" ble hver shard revalidert mot
+    // R2 på hvert søk (3–17 kall à ~120 KB, målt 2026-12-06). Opplastingen
+    // setter nå også lang Cache-Control på shardene (upload_to_r2.py).
+    p = fetch(url)
       // 404 = ingen avganger for dekkede operatører i den shardet → tom shard
       .then((r) => (r.ok ? (r.json() as Promise<TransferShard>) : r.status === 404 ? emptyShard() : null))
       .catch(() => {
@@ -506,4 +522,96 @@ export async function localLegTiming(
     p02: percentileCont(vals, 0.02), p05: percentileCont(vals, 0.05),
     early1: vals.length ? vals.filter((v) => v < -1).length / vals.length : null,
   };
+}
+
+// --- «hele avgangen (alle stopp)» -------------------------------------------
+
+export type LocalCallStat = {
+  stop_ref: string;
+  p50_dep: number | null; p80_dep: number | null; p95_dep: number | null;
+  p50_arr: number | null; p80_arr: number | null; p95_arr: number | null;
+  n: number;
+  /** "sj" = samme avgang (stabil id, eller samme rutetid ved plattformen ±
+   *  AIMED_MATCH_TOL_MIN), "line" = hele linja ved plattformen. */
+  source: "sj" | "line";
+};
+
+/** Minste antall dager før tall for «samme avgang» brukes (som DuckDB-veien). */
+const CALL_MIN_N = 3;
+
+/**
+ * Persentiler for hvert stopp i én avgang, fra overgangsfilene (2026-12-07).
+ *
+ * Erstatter to DuckDB-spørringer i ServiceJourneyDetail som leste ALLE
+ * by-line-ukefilene (14 filer, uten datovindu) og ikke var ferdige etter flere
+ * minutter for T-bane 5. Her: én shard per plattform, hentet samtidig og
+ * hurtiglagret.
+ *
+ * Per stopp, i rekkefølge: (1) samme avgang — stabil id og samme rutetid,
+ * (2) samme linje og rutetid ved plattformen innen ±AIMED_MATCH_TOL_MIN
+ * (avgangs-id-er som skifter mellom dager, f.eks. Skyss), (3) hele linja ved
+ * plattformen. Rutetiden skiller passeringene når en ringlinje er innom samme
+ * plattform to ganger. Returnerer én rad per kall (samme rekkefølge som
+ * `calls`), null der det ikke finnes noe, eller null for hele lista når filene
+ * ikke dekker linja/vinduet eller en shard feilet.
+ */
+export async function localJourneyStopStats(
+  calls: Array<{ quayRef: string | null; aimedArrMin: number | null; aimedDepMin: number | null }>,
+  sjId: string,
+  lineRef: string,
+  window: ResolvedStatsWindow,
+  latest?: string | null,
+): Promise<Array<LocalCallStat | null> | null> {
+  const idx = await fetchTransferIndex();
+  if (!transferCovers(idx, window, [lineRef], latest)) return null;
+  const quays = Array.from(new Set(calls.map((c) => c.quayRef).filter((q): q is string => !!q)));
+  const data = await loadQuays(idx!, quays);
+  if (!data) return null;
+  const key = stableKey(sjId);
+  const near = (a: number | null, b: number | null) =>
+    a != null && b != null && aimedCircDist(a, b) <= AIMED_MATCH_TOL_MIN;
+
+  return calls.map((c) => {
+    if (!c.quayRef) return null;
+    const qd = data.get(c.quayRef);
+    if (!qd) return null;
+    const { ok } = allowedOffsets(qd.shard, window);
+    const onLine = qd.groups.filter((g) => qd.shard.L[g[0]] === lineRef);
+    // Samme passering: avgang mot avgang, ellers ankomst mot ankomst.
+    const samePassing = (g: Group) =>
+      c.aimedDepMin != null && g[4] != null ? near(g[4], c.aimedDepMin) : near(g[3], c.aimedArrMin);
+
+    const collect = (groups: Group[]) => {
+      const arr: number[] = [];
+      const dep: number[] = [];
+      let n = 0;
+      for (const g of groups) {
+        for (let i = 0; i < g[5].length; i++) {
+          if (!ok[g[5][i]]) continue;
+          const a = g[6][i];
+          const d = g[7][i];
+          if (a == null && d == null) continue;
+          n++;
+          if (a != null) arr.push(a / 100);
+          if (d != null) dep.push(d / 100);
+        }
+      }
+      arr.sort((x, y) => x - y);
+      dep.sort((x, y) => x - y);
+      return { arr, dep, n };
+    };
+
+    let source: "sj" | "line" = "sj";
+    let got = collect(onLine.filter((g) => g[2] === key && samePassing(g)));
+    if (got.n < CALL_MIN_N) got = collect(onLine.filter(samePassing));
+    if (got.n < CALL_MIN_N) { source = "line"; got = collect(onLine); }
+    if (got.n === 0) return null;
+    return {
+      stop_ref: c.quayRef,
+      p50_dep: percentileCont(got.dep, 0.5), p80_dep: percentileCont(got.dep, 0.8), p95_dep: percentileCont(got.dep, 0.95),
+      p50_arr: percentileCont(got.arr, 0.5), p80_arr: percentileCont(got.arr, 0.8), p95_arr: percentileCont(got.arr, 0.95),
+      n: got.n,
+      source,
+    };
+  });
 }
