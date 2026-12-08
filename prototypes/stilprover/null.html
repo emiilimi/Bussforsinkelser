@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Null uten strek</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;800&family=Inter:wght@400;600;800&family=Lexend:wght@400;600;800&family=Figtree:wght@400;600;800&family=Public+Sans:wght@400;600;800&family=Source+Sans+3:wght@400;600;800&family=IBM+Plex+Sans:wght@400;600;700&family=Hanken+Grotesk:wght@400;600;800&display=swap">
+<style>
+body{margin:0;background:hsl(160 10% 94%);color:hsl(206 37% 12%);font:16px system-ui;padding:16px}
+.row{background:#fff;border:1px solid hsl(198 13% 85%);border-radius:10px;padding:14px 16px;margin:0 0 10px;max-width:640px}
+.name{font:600 12px system-ui;color:hsl(207 14% 37%);margin-bottom:6px}
+.h{font-weight:800;font-size:26px;color:hsl(203 62% 20%);line-height:1.15}
+.t{font-size:17px;margin-top:6px}
+.t b{font-weight:600}
+.tn{font-variant-numeric:tabular-nums}
+</style></head><body>
+<div id="out"></div>
+<script>
+const fonts=[
+ ["Atkinson Hyperlegible Next (i dag)","'Atkinson Hyperlegible Next'",""],
+ ["Atkinson Hyperlegible Next med 'zero' av","'Atkinson Hyperlegible Next'","'zero' 0"],
+ ["Atkinson Hyperlegible Next ss01","'Atkinson Hyperlegible Next'","'ss01' 1"],
+ ["Atkinson Hyperlegible Next ss02","'Atkinson Hyperlegible Next'","'ss02' 1"],
+ ["Atkinson Hyperlegible Next ss03","'Atkinson Hyperlegible Next'","'ss03' 1"],
+ ["Atkinson Hyperlegible Next cv01","'Atkinson Hyperlegible Next'","'cv01' 1"],
+ ["Atkinson Hyperlegible Next cv02","'Atkinson Hyperlegible Next'","'cv02' 1"],
+ ["Atkinson Hyperlegible Next salt","'Atkinson Hyperlegible Next'","'salt' 1"],
+ ["Inter","'Inter'",""],
+ ["Lexend","'Lexend'",""],
+ ["Figtree","'Figtree'",""],
+ ["Public Sans","'Public Sans'",""],
+ ["Source Sans 3","'Source Sans 3'",""],
+ ["IBM Plex Sans","'IBM Plex Sans'",""],
+ ["Hanken Grotesk","'Hanken Grotesk'",""],
+];
+document.getElementById("out").innerHTML=fonts.map(([n,f,ff],i)=>`<div class="row" data-i="${i}" style="font-family:${f};${ff?`font-feature-settings:${ff}`:""}">
+<div class="name">${n}</div>
+<div class="h">Forsinket i dag også?</div>
+<div class="t tn">Dra kl. <b>08:05</b> · fremme <b>10:30</b> · Bytte på Jernbanetorget</div>
+<div class="t tn">Linje 20 · 0 min · 10 av 10 · 300 m · Ø Øvre Ørnes 0 Ø 0</div>
+</div>`).join("");
+</script></body></html>

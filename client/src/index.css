@@ -52,12 +52,13 @@
   --color-sidebar-border: hsl(var(--sidebar-border));
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
-  /* «Lesbar» (Emilie 8.12, stil D): Atkinson Hyperlegible Next — laget av
-     Braille Institute så ingen bokstav eller siffer kan forveksles (1/l/I,
-     0/O). Klokkeslett bruker samme skrift med tabelltall (se .font-mono
+  /* «Lesbar» (Emilie 8.12, stil D): Figtree — rolig og vennlig, med
+     null UTEN strek (Emilie 8.12: Atkinson Hyperlegible Next sin skråstrek-
+     null lignet Ø, og skriften har ingen variant uten). Klokkeslett
+     bruker samme skrift med tabelltall (se .font-mono
      under) — ikke en maskinskrift; det er en rutetabell, ikke en terminal. */
-  --font-sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   /* Linjebrikker i transportmiddelets farge — farge som betyr noe, ikke
      pynt. Se modeChipClass() i components/mode-icon.tsx. */

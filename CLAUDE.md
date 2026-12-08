@@ -11,8 +11,8 @@ Nettsted for historisk forsinkelsesstatistikk for bussruter i Norge.
 **Stack**: React 19 + Recharts + Leaflet (frontend), Express 5 + better-sqlite3 + Drizzle ORM (backend), Python pipeline (BigQuery → SQLite).
 **Routing**: wouter (ikke React Router).
 **Styling**: Tailwind CSS 4 + shadcn/ui (Radix-basert).
-**Visuelt uttrykk (2026-12-08, stil «Lesbar»)**: Atkinson Hyperlegible
-Next — også for `font-mono`/tall; kjølig lys grå bakgrunn, hvite kort, fjordblå
+**Visuelt uttrykk (2026-12-08, stil «Lesbar»)**: Figtree — også for
+`font-mono`/tall, null uten strek (ikke Atkinson: skråstrek-nullen lignet Ø); kjølig lys grå bakgrunn, hvite kort, fjordblå
 hovedfarge (`--primary`/`--fjord`: meny, knapper, overskrift), radius 10 px,
 kort uten skygge. Linjebrikker i transportmiddelets farge via `modeChipClass()`
 (`components/mode-icon.tsx`) — ikke svarte brikker. Søkeskjemaet er bygget

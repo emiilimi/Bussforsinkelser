@@ -10,9 +10,10 @@
 Emilie valgte stil D blant fire prøver (`prototypes/stilprover/`, åpnes med
 launch-config `stilprover`). Gjennomført i appen:
 
-- **Skrift**: Atkinson Hyperlegible Next (Braille Institute, laget for at
-  ingen bokstav/siffer forveksles) i stedet for Schibsted Grotesk, også i
-  tall. Nullen har skråstrek — det er skriftens design.
+- **Skrift**: Figtree i stedet for Schibsted Grotesk, også i tall. Først
+  Atkinson Hyperlegible Next, men nullen har skråstrek (ligner Ø) og
+  skriften har ingen variant uten — Emilie valgte Figtree blant
+  sammenligningen i `prototypes/stilprover/null.html`.
 - **Farger** (`index.css`): kjølig lys grå bakgrunn, hvite kort, blått blekk,
   fjordblå `--primary`/`--fjord` (sidestolpen, knapper, overskrift). Radius 10 px.
 - **Linjebrikker i transportmiddelets farge** (`modeChipClass()` i
