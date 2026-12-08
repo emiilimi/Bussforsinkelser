@@ -19,6 +19,19 @@ launch-config `stilprover`). Gjennomført i appen:
 - **Linjebrikker i transportmiddelets farge** (`modeChipClass()` i
   `mode-icon.tsx`, tokens `--mode-*`): buss rød, T-bane oransje, trikk blå,
   tog marine, båt petrol, fly lilla. Reiseplanleggeren og avgangstavla.
+- **Busser i operatørens farge** (`lineChip()`, Emilie 8.12): Ruter rød
+  (by) / grønn (region) fra Enturs `line.presentation` — nå hentet i
+  reisesøket (`shared/trip-query.ts`) og avgangene (`server/routes.ts`,
+  `functions/api/departures`, feltene `lineColour`/`lineTextColour`).
+  Enturs register har farge bare for Ruter, Vy, NOR-WAY, Flix og AKT, så
+  resten står i `OPERATOR_BUS_COLOURS`: Skyss rød-oransje #D2492A (også
+  Bybanen), Brakar gul #FCDF3D (også Kongsberg), Kolumbus grønn RAL 6010,
+  AtB #A2AD00, VKT grønn (anbud fra 1.7.2026), AKT #00A070 (Entur sier
+  svart/gul — ikke bussfargen). Hvit tekst, svart når hvitt gir < 4,0:1.
+  Mangler farge (beholder rød): Innlandstrafikk (hvite busser), Østfold,
+  FRAM, Svipper, Farte, Snelandia, Nordland. Kilder i kommentaren i koden.
+  **Lokal test**: `dev:reise` sender /api til port 5000 — er den en server
+  fra en annen mappe, ser du ikke endringer i `server/`.
 - **Meny**: fjordblå sidestolpe (desktop) og topplinje (mobil), lys logo
   (`public/sen-tur-logo-light.svg`). Footer uten pille-merke.
 - **Søkeskjemaet** (etter Entur/Ruter/Citymapper — Emilie: det gamle så

@@ -14,8 +14,10 @@ Nettsted for historisk forsinkelsesstatistikk for bussruter i Norge.
 **Visuelt uttrykk (2026-12-08, stil «Lesbar»)**: Figtree — også for
 `font-mono`/tall, null uten strek (ikke Atkinson: skråstrek-nullen lignet Ø); kjølig lys grå bakgrunn, hvite kort, fjordblå
 hovedfarge (`--primary`/`--fjord`: meny, knapper, overskrift), radius 10 px,
-kort uten skygge. Linjebrikker i transportmiddelets farge via `modeChipClass()`
-(`components/mode-icon.tsx`) — ikke svarte brikker. Søkeskjemaet er bygget
+kort uten skygge. Linjebrikker via `lineChip()` (`components/mode-icon.tsx`) —
+ikke svarte brikker: buss og Bybanen i operatørens farge (egen tabell
+`OPERATOR_BUS_COLOURS` → Enturs `line.presentation.colour`, som bare Ruter,
+Vy, NOR-WAY, Flix og AKT har → `--mode-bus`), resten i transportmiddelets farge. Søkeskjemaet er bygget
 som Entur/Ruter: etikett inne i Fra/Til-feltet, én tidsknapp, «Viktig avtale»
 som avkrysning, én oppsummeringslinje etter søk. Ikke store valgknapper med
 undertekst, små etiketter i versaler over felt, fargede «pill»-merker,

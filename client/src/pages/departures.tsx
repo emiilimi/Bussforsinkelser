@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Search, Clock, AlertCircle, Loader2, Star, MapPin } from "lucide-react";
-import { ModeIcon, modeChipClass } from "@/components/mode-icon";
+import { ModeIcon, lineChip } from "@/components/mode-icon";
 import { DepartingLoadBadge } from "@/components/crowd-badge";
 import { SectionLabel, StopRow, FavoriteToggle } from "@/components/stop-picker";
 import {
@@ -61,6 +61,9 @@ type Departure = {
   lineNumber: string | null;
   lineName: string | null;
   transportMode: string | null;
+  /** Enturs linjefarge (hex uten #) — bare noen operatører har den. */
+  lineColour?: string | null;
+  lineTextColour?: string | null;
   serviceJourneyId: string | null;
   directionRef: string | null;
 };
@@ -1048,7 +1051,7 @@ export default function Departures() {
                         {fmtHM(displayTime(d, mode))}
                       </div>
 
-                      <div className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", modeChipClass(d.transportMode))}>
+                      <div className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", lineChip(d.transportMode, d.lineRef, d.lineColour).className)} style={lineChip(d.transportMode, d.lineRef, d.lineColour).style}>
                         <ModeIcon mode={d.transportMode} size={14} />
                         {d.lineRef ? (
                           <span

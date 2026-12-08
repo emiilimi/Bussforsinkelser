@@ -36,7 +36,7 @@ import {
 import { formatWeekdayDateNO } from "@/lib/date-utils";
 import { ServiceJourneyDetail } from "@/components/service-journey-detail";
 import { TripRouteMap } from "@/components/trip-route-map";
-import { MODES_WITH_DELAY_DATA, modeChipClass } from "@/components/mode-icon";
+import { MODES_WITH_DELAY_DATA, lineChip } from "@/components/mode-icon";
 import { LegCrowdBadge } from "@/components/crowd-badge";
 import {
   getRecentStops, addRecentStop, getFavoriteStops, toggleFavorite,
@@ -63,6 +63,9 @@ import {
   ON_TIME_TARGET, SAFER_HINT_LEVEL, SAFER_HINT_MAX_EARLIER_MIN, frequencyWords, MARGINAL_PRIOR_DAYS,
 } from "@/lib/trip-model";
 import { isLive, liveDelayMin, legErrorGrid, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
+
+/** Linjebrikkens farge for et legg (operatørfarge for buss/Bybanen, ellers transportmiddel). */
+const legChip = (leg: TripLeg) => lineChip(leg.mode, leg.line?.id, leg.line?.presentation?.colour);
 
 // ---------------------------------------------------------------------------
 // Types
@@ -729,7 +732,8 @@ function TripTimeline({ pattern, est }: { pattern: TripPattern; est?: CardEstima
             </span>
           ) : (
             <span className="flex flex-col items-start gap-1">
-              <span className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", modeChipClass(leg.mode))}>
+              <span className={cn("inline-flex h-[24px] items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none", legChip(leg).className)}
+                style={legChip(leg).style}>
                 <ModeIcon mode={leg.mode} className="h-3.5 w-3.5" />
                 {leg.line?.publicCode || modeLabel(leg.mode)}
               </span>
@@ -3275,7 +3279,8 @@ function PlanBBranch({ children, ...props }: PlanBProps & { children: React.Reac
   const at = (iso: string) => formatTime(iso);
 
   const chip = (leg: TripLeg) => (
-    <span className={cn("inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded px-1 text-[12px] font-bold leading-none", modeChipClass(leg.mode))}>
+    <span className={cn("inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded px-1 text-[12px] font-bold leading-none", legChip(leg).className)}
+                style={legChip(leg).style}>
       <ModeIcon mode={leg.mode} className="h-3 w-3" />
       {leg.line?.publicCode || modeLabel(leg.mode)}
     </span>
@@ -4717,7 +4722,8 @@ function TripCard({
               {leg.mode === "foot" ? (
                 <span className="text-xs text-muted-foreground">{modeLabel(leg.mode)}</span>
               ) : (
-                <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-bold leading-none", modeChipClass(leg.mode))}>
+                <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-bold leading-none", legChip(leg).className)}
+                style={legChip(leg).style}>
                   <ModeIcon mode={leg.mode} className="h-3 w-3" />
                   {leg.line?.publicCode ? `${leg.line.publicCode}` : modeLabel(leg.mode)}
                 </span>
@@ -4989,7 +4995,8 @@ function TripCard({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        className={cn("inline-flex h-[24px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none disabled:cursor-default", modeChipClass(leg.mode))}
+                        className={cn("inline-flex h-[24px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[13px] font-bold leading-none disabled:cursor-default", legChip(leg).className)}
+                style={legChip(leg).style}
                         disabled={!leg.serviceJourney?.id}
                         aria-expanded={journeyOpen}
                         title="Vis hele avgangen (alle stopp) med forsinkelsestall"

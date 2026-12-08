@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Bus, TramFront, Train, Ship, Plane } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -120,4 +121,71 @@ export function modeChipClass(mode: string | null | undefined): string {
     default:
       return "bg-mode-other text-white";
   }
+}
+
+/**
+ * Bussfarge per operatør (prefikset i linje-id-en, «SKY:Line:20» → SKY),
+ * for operatører der Entur IKKE oppgir linjefarge. Kilder (Emilie 8.12):
+ * Skyss profilmanual (rød-oransje #D2492A), Brakar profilering (gul, RAL
+ * 1012 / #FCDF3D — også Kongsberg), Kolumbus profilmanual (grønn RAL 6010),
+ * AtB profildokument (Pantone 383), VKT anbud 2026 (grønn NCS S 2060-G, fra
+ * 1.7.2026; de gamle bussene var hvite), AKT designmanual (Pantone 340 —
+ * Entur oppgir svart/gul for AKT, men det er ikke bussfargen). Operatører med
+ * hvite busser (Innlandstrafikk m.fl.) eller ukjent farge beholder --mode-bus.
+ */
+const OPERATOR_BUS_COLOURS: Record<string, string> = {
+  SKY: "D2492A",
+  SOF: "D2492A",
+  BRA: "FCDF3D",
+  KOL: "35682D",
+  ATB: "A2AD00",
+  VKT: "00855A",
+  AKT: "00A070",
+};
+
+/** Trikk i operatørens farge: Bybanen (SKY) i Skyss' rød-oransje (Emilie
+ *  8.12). Oslo-trikken (RUT) beholder --mode-tram, som er blå som vognene. */
+const OPERATOR_TRAM_COLOURS: Record<string, string> = {
+  SKY: "D2492A",
+};
+
+const BUS_MODES = new Set(["bus", "coach", "railReplacementBus", "trolleybus"]);
+
+function relLuminance(hex: string): number {
+  const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+/** Hvit tekst som på bussene selv, svart bare når hvitt blir for svakt
+ *  (< 4,0:1 — Ruters regiongrønne, AKT, Brakar-gul, AtB, Flix). Skyss'
+ *  rød-oransje gir 4,4:1 med hvitt og beholder det, som i Skyss' profil. */
+function textOn(hex: string): string {
+  const l = relLuminance(hex);
+  return 1.05 / (l + 0.05) >= 4.0 ? "#fff" : "#000";
+}
+
+/**
+ * Linjebrikke: busser i operatørens egen farge (Ruter rød/grønn, Skyss
+ * rød-oransje, Brakar gul …) og Bybanen i Skyss-farge, alt annet i transportmiddelets farge
+ * (modeChipClass). Rekkefølge for buss: egen tabell → Enturs linjefarge
+ * (line.presentation.colour: Ruter per linje, Vy, NOR-WAY, FlixBus) →
+ * --mode-bus. Teksten er hvit, eller svart der hvitt blir for svakt (textOn),
+ * uansett hva Entur oppgir (Ruters grønne med hvitt er bare 3,0:1).
+ */
+export function lineChip(
+  mode: string | null | undefined,
+  lineId: string | null | undefined,
+  enturColour?: string | null,
+): { className: string; style?: CSSProperties } {
+  const op = lineId?.split(":")[0] ?? "";
+  const isBus = !!mode && BUS_MODES.has(mode);
+  if (isBus || (mode === "tram" && OPERATOR_TRAM_COLOURS[op])) {
+    const raw = isBus ? (OPERATOR_BUS_COLOURS[op] ?? enturColour ?? null) : OPERATOR_TRAM_COLOURS[op];
+    const hex = raw?.replace(/^#/, "").toUpperCase();
+    if (hex && /^[0-9A-F]{6}$/.test(hex)) {
+      return { className: "", style: { backgroundColor: `#${hex}`, color: textOn(hex) } };
+    }
+  }
+  return { className: modeChipClass(mode) };
 }

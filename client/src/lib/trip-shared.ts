@@ -25,7 +25,8 @@ export type TripLeg = {
   transportSubmode: string | null;
   fromPlace: { name: string; quay: Quay | null };
   toPlace: { name: string; quay: Quay | null };
-  line: { id: string; publicCode: string; name: string } | null;
+  /** presentation: Enturs linjefarge (hex uten #), bare noen operatører har den (Ruter, Vy, AKT …). */
+  line: { id: string; publicCode: string; name: string; presentation?: { colour: string | null; textColour: string | null } | null } | null;
   expectedStartTime: string;
   expectedEndTime: string;
   /** Rutetid. Våre historiske forsinkelser er målt mot DENNE, ikke expected.

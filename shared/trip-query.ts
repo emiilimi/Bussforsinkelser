@@ -47,7 +47,7 @@ const SELECTION = `
         transportSubmode
         fromPlace { name quay { id name publicCode latitude longitude } }
         toPlace { name quay { id name publicCode latitude longitude } }
-        line { id publicCode name }
+        line { id publicCode name presentation { colour textColour } }
         expectedStartTime
         expectedEndTime
         aimedStartTime

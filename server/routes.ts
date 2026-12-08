@@ -907,7 +907,7 @@ export async function registerRoutes(
             serviceJourney {
               id
               directionType
-              line { id publicCode name transportMode }
+              line { id publicCode name transportMode presentation { colour textColour } }
             }
           }
         }
@@ -960,6 +960,8 @@ export async function registerRoutes(
         lineNumber: c.serviceJourney?.line?.publicCode ?? null,
         lineName: c.serviceJourney?.line?.name ?? null,
         transportMode: c.serviceJourney?.line?.transportMode ?? null,
+        lineColour: c.serviceJourney?.line?.presentation?.colour ?? null,
+        lineTextColour: c.serviceJourney?.line?.presentation?.textColour ?? null,
         serviceJourneyId: c.serviceJourney?.id ?? null,
         directionRef: c.serviceJourney?.directionType ?? null,
       }));
