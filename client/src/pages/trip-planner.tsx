@@ -20,7 +20,7 @@ import {
   Navigation, Search, Clock, ArrowRight, AlertTriangle, CheckCircle,
   ArrowDown, ChevronDown, ChevronUp, Footprints, Bus, Train, Ship, TramFront,
   Accessibility, ArrowDownUp, ArrowUpDown, Calendar,
-  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X, Flag, SlidersHorizontal,
+  Info, Database, BarChart3, Loader2, Map as MapIcon, LocateFixed, Star, History, X, Flag, SlidersHorizontal, Check,
 } from "lucide-react";
 import { BusLoading } from "@/components/bus-loading";
 import { SectionLabel, StopRow } from "@/components/stop-picker";
@@ -6473,6 +6473,33 @@ export default function TripPlanner() {
 
   // Søkeskjemaet (stil «Lesbar»): tidsknappens tekst, valg av «Fremme kl.»
   // og selve søket. Skjemaet krymper til én linje når det står svar.
+  // «Viktig avtale»: ÉN knapp med teksten inni (role="checkbox"), synlig både i
+  // skjemaet og i oppsummeringen etter søk — byttet krever ikke nytt søk, så
+  // det skal ikke ligge bak «Endre». Løfteloggen og sveipet
+  // (pipeline/promises/log_promises.mjs, pipeline/usertest/sweep.mjs) klikker
+  // knappen som inneholder «Viktig avtale» — 9.12 ga en Radix-avkrysning med
+  // teksten UTENFOR knappen 0 av 40 svar i loggen.
+  const importantToggle = simple ? (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={certainty === "high"}
+      onClick={() => setCertainty(certainty === "high" ? "normal" : "high")}
+      className="inline-flex h-10 items-center gap-2 px-1 text-[15px]"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-5 shrink-0 place-content-center rounded-sm border border-primary",
+          certainty === "high" && "bg-primary text-primary-foreground",
+        )}
+      >
+        {certainty === "high" && <Check className="h-4 w-4" />}
+      </span>
+      Viktig avtale
+    </button>
+  ) : null;
+
   const whenLabel = (() => {
     const today = todayISO();
     if (!arriveBy && departDate === today && departTime === roundedNow()) return "Dra nå";
@@ -6576,13 +6603,14 @@ export default function TripPlanner() {
             avkrysning i samme størrelse som resten. Etter søket krymper
             skjemaet til én linje med «Endre». */}
         {searchCollapsed ? (
+          <div className="space-y-1">
           <div className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-[16px] font-bold">
                 {fromStop?.stopName} <span className="font-normal text-muted-foreground">→</span> {toStop?.stopName}
               </div>
               <div className="text-sm text-muted-foreground">
-                {whenLabel}{simple && certainty === "high" ? " · viktig avtale" : ""}
+                {whenLabel}
               </div>
             </div>
             <button
@@ -6592,6 +6620,8 @@ export default function TripPlanner() {
             >
               Endre
             </button>
+          </div>
+          {importantToggle}
           </div>
         ) : (
         <Card>
@@ -6637,16 +6667,7 @@ export default function TripPlanner() {
               </button>
               {/* Enkel visning: hvor sikker vil du være? Styrer bare anbefalingen
                   (P80 eller P95) — krever ikke nytt søk. */}
-              {simple && (
-                <label className="inline-flex h-10 cursor-pointer items-center gap-2 px-1 text-[15px]">
-                  <Checkbox
-                    className="size-5"
-                    checked={certainty === "high"}
-                    onCheckedChange={(c) => setCertainty(c === true ? "high" : "normal")}
-                  />
-                  Viktig avtale
-                </label>
-              )}
+              {importantToggle}
             </div>
 
             {showWhen && (

@@ -30,6 +30,11 @@ launch-config `stilprover`). Gjennomført i appen:
   svart/gul — ikke bussfargen). Hvit tekst, svart når hvitt gir < 4,0:1.
   Mangler farge (beholder rød): Innlandstrafikk (hvite busser), Østfold,
   FRAM, Svipper, Farte, Snelandia, Nordland. Kilder i kommentaren i koden.
+- **«Viktig avtale» er én knapp med teksten inni** (`role="checkbox"`), også
+  synlig etter søk. 8.12-versjonen (Radix-avkrysning med teksten utenfor
+  knappen, skjult bak «Endre» etter søk) ga løfteloggen 0 av 40 «Viktig
+  avtale»-svar 9.12: `log_promises.mjs` og `sweep.mjs` klikker knappen som
+  inneholder «Viktig avtale». 9.12 mangler derfor «high»-løftene.
   **Lokal test**: `dev:reise` sender /api til port 5000 — er den en server
   fra en annen mappe, ser du ikke endringer i `server/`.
 - **Meny**: fjordblå sidestolpe (desktop) og topplinje (mobil), lys logo
