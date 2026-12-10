@@ -4395,6 +4395,10 @@ function TripCard({
   while (lastTransitIdx >= 0 && pattern.legs[lastTransitIdx].mode === "foot") lastTransitIdx--;
   const reportP95Ms = toMs(estimatedTimes.p95Min);
   const reportMedianMs = toMs(estimatedTimes.medianMin);
+  // Merket «Senest trygge»/«Tryggest» i full visning følger «Viktig avtale».
+  const safeArrMs = certainty === "high" ? reportP95Ms : reportArrivalMs;
+  const safeHow = certainty === "high" ? "19 av 20 dager" : "4 av 5 dager";
+  const safePct = certainty === "high" ? "P95" : "P80";
   const pOnTimeKey = estimatedTimes.pOnTime
     ? `${estimatedTimes.pOnTime.normal.toFixed(4)}|${estimatedTimes.pOnTime.high.toFixed(4)}` : "";
   const missingKey = [...estimatedTimes.missing, "#", ...estimatedTimes.byType].join("|");
@@ -4616,15 +4620,15 @@ function TripCard({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            {safest && reportArrivalMs != null && (
+            {safest && safeArrMs != null && (
               <TapTip content={safestMode === "latest"
-                  ? `Senest avreise som er fremme før fristen 4 av 5 dager (P80 ${formatTime(new Date(reportArrivalMs).toISOString())}). Overgangsrisiko er regnet med.`
-                  : `Tidligst fremme 4 av 5 dager av forslagene på lista: innen ${formatTime(new Date(reportArrivalMs).toISOString())}. Overgangsrisiko er regnet med.`}>
+                  ? `Seneste avreise som er fremme før fristen ${safeHow}, samme valg som i enkel visning (${safePct} ${formatTime(new Date(safeArrMs).toISOString())}). Overgangsrisiko er regnet med.`
+                  : `Tidligst fremme ${safeHow} av forslagene på lista: innen ${formatTime(new Date(safeArrMs).toISOString())}. Overgangsrisiko er regnet med.`}>
               <button type="button" className="cursor-help">
               <Badge
                 className="text-[10px] rounded-[3px] bg-foreground hover:bg-foreground text-background uppercase tracking-[0.08em]"
               >
-                {safestMode === "latest" ? "Senest trygge" : "Tryggest"} · {formatTime(new Date(reportArrivalMs).toISOString())}
+                {safestMode === "latest" ? "Senest trygge" : "Tryggest"} · {formatTime(new Date(safeArrMs).toISOString())}
               </Badge>
               </button>
               </TapTip>
@@ -4689,9 +4693,9 @@ function TripCard({
                         `og er fremme ca. ${planBInfo ? formatTime(new Date(planBInfo.arrMs).toISOString()) : "senere"}. ` +
                         `Du rekker alle overganger ${Math.round((estimatedTimes.pMakeAll ?? 0) * 100)} % av dagene.`
                     : estimatedTimes.p80Level != null && estimatedTimes.p80Level > P80_LEVEL + 0.001
-                      ? `Avlest på ${(estimatedTimes.p80Level * 100).toFixed(0)}. persentil av «alt går etter planen», ` +
-                        `fordi du rekker alle overganger ${Math.round((estimatedTimes.pMakeAll ?? 1) * 100)} % av dagene ` +
-                        `— de resterende dagene ankommer du senere enn dette.`
+                      ? `Dagene du mister et bytte er regnet med: du rekker alle overganger ` +
+                        `${Math.round((estimatedTimes.pMakeAll ?? 1) * 100)} % av dagene, og de andre dagene er du fremme senere. ` +
+                        `Tallet tilsvarer derfor omtrent ${(estimatedTimes.p80Level * 100).toFixed(0)}. persentil av dagene der alt går etter planen.`
                       : `80 % av de historiske turene var innenfor denne forsinkelsen.`
                 }>
               <button type="button" className="cursor-help">
@@ -5564,39 +5568,16 @@ export default function TripPlanner() {
     return { mergedAway, twinInfo };
   }, [tripPatterns, p80Reports]);
 
-  const { safestKey, safeVerdict } = useMemo(() => {
-    const none = { safestKey: null as string | null, safeVerdict: null as null | { kind: "latest" | "none"; depMs?: number; arrMs?: number } };
-    if (tripPatterns.length < (arrivalDeadline != null ? 1 : 2)) return none;
-    const ready: { k: string; arrMs: number; depMs: number }[] = [];
-    for (const p of tripPatterns) {
-      if (mergedAway.has(patternKey(p))) continue;
-      const r = p80Reports.get(patternKey(p));
-      if (!r || r.pending) return none;
-      // Vent på plan B der kortet ba om den (samme regel som enkel visning).
-      if (needsPlanB(p, r) && !planB.has(patternKey(p))) return none;
-      if (planB.has(patternKey(p)) && !r.hasPlanB) return none;
-      if (r.arrivalMs == null) continue;
-      ready.push({ k: patternKey(p), arrMs: r.arrivalMs, depMs: leaveMs(p, r, "normal") });
-    }
-    if (arrivalDeadline != null) {
-      const ok = ready.filter((x) => x.arrMs <= arrivalDeadline);
-      if (ok.length === 0) return ready.length > 0 ? { safestKey: null, safeVerdict: { kind: "none" as const } } : none;
-      const best = ok.reduce((a, b) => (b.depMs > a.depMs || (b.depMs === a.depMs && b.arrMs < a.arrMs) ? b : a));
-      return { safestKey: best.k, safeVerdict: { kind: "latest" as const, depMs: best.depMs, arrMs: best.arrMs } };
-    }
-    if (ready.length < 2) return none;
-    const best = ready.reduce((a, b) => (b.arrMs < a.arrMs ? b : a));
-    return { safestKey: best.k, safeVerdict: null };
-  }, [tripPatterns, p80Reports, arrivalDeadline, planB, mergedAway]);
   const displayOrder = useMemo(() => {
     const idx = tripPatterns.map((_, i) => i);
     if (sortMode !== "safe") return idx;
     const key = (i: number) => {
       const r = p80Reports.get(patternKey(tripPatterns[i]));
-      return r && !r.pending && r.arrivalMs != null ? r.arrivalMs : Number.POSITIVE_INFINITY;
+      const m = r && !r.pending ? (certainty === "high" ? r.p95ArrivalMs ?? null : r.arrivalMs) : null;
+      return m ?? Number.POSITIVE_INFINITY;
     };
     return idx.sort((a, b) => key(a) - key(b) || a - b);
-  }, [tripPatterns, p80Reports, sortMode]);
+  }, [tripPatterns, p80Reports, sortMode, certainty]);
 
 
 
@@ -5874,6 +5855,32 @@ export default function TripPlanner() {
     const best = known.reduce((a, b) => (b.arrMs! < a.arrMs! || (b.arrMs === a.arrMs && b.depMs > a.depMs) ? b : a));
     return { kind: "pick", ...best } as Ans;
   }, [tripPatterns, p80Reports, certainty, arrivalDeadline, planB, mergedAway]);
+
+  // «Vis alle tall» (10.12): «Dra senest» og det merkede kortet er det SAMME
+  // valget som enkel visning (simpleAnswer), med «Viktig avtale». Før regnet
+  // full visning seg fram selv (P80-ankomst før fristen, alltid fire av fem
+  // dager) og kunne anbefale en annen avgang enn enkel visning.
+  const { safestKey, safeVerdict } = useMemo(() => {
+    type Verdict =
+      | { kind: "latest"; depMs: number; arrMs: number | null; pOnTime: number | null;
+          saferHint?: { idx: number; depMs: number; pOnTime: number } }
+      | { kind: "none"; bestIdx: number | null; bestP: number | null };
+    const none = { safestKey: null as string | null, safeVerdict: null as Verdict | null };
+    const ans = simpleAnswer;
+    if (!ans || ans.kind === "pending" || ans.kind === "no-data") return none;
+    if (ans.kind === "none-in-time") {
+      return { safestKey: null, safeVerdict: { kind: "none", bestIdx: ans.bestIdx, bestP: ans.bestP } as Verdict };
+    }
+    // Uten frist: «Tryggest» gir bare mening når det er noe å velge mellom.
+    if (arrivalDeadline == null) {
+      return tripPatterns.length - mergedAway.size < 2 ? none
+        : { safestKey: patternKey(tripPatterns[ans.idx]), safeVerdict: null };
+    }
+    return {
+      safestKey: patternKey(tripPatterns[ans.idx]),
+      safeVerdict: { kind: "latest", depMs: ans.depMs, arrMs: ans.arrMs, pOnTime: ans.pOnTime, saferHint: ans.saferHint } as Verdict,
+    };
+  }, [simpleAnswer, tripPatterns, arrivalDeadline, mergedAway]);
 
   // For revisjonen (pipeline/replay_trips.py --app): appens valg og
   // sannsynligheter i en form skriptet kan sammenligne med avspillingen.
@@ -6479,7 +6486,9 @@ export default function TripPlanner() {
   // (pipeline/promises/log_promises.mjs, pipeline/usertest/sweep.mjs) klikker
   // knappen som inneholder «Viktig avtale» — 9.12 ga en Radix-avkrysning med
   // teksten UTENFOR knappen 0 av 40 svar i loggen.
-  const importantToggle = simple ? (
+  // Begge visningene (10.12): «Vis alle tall» manglet knappen og regnet alltid
+  // med fire av fem dager, så den kunne anbefale en annen avgang enn enkel visning.
+  const importantToggle = (
     <button
       type="button"
       role="checkbox"
@@ -6498,7 +6507,7 @@ export default function TripPlanner() {
       </span>
       Viktig avtale
     </button>
-  ) : null;
+  );
 
   const whenLabel = (() => {
     const today = todayISO();
@@ -6665,8 +6674,8 @@ export default function TripPlanner() {
                 <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
                 {showFilters ? "Skjul filtre" : "Filtre"}
               </button>
-              {/* Enkel visning: hvor sikker vil du være? Styrer bare anbefalingen
-                  (P80 eller P95) — krever ikke nytt søk. */}
+              {/* Hvor sikker vil du være? Styrer bare anbefalingen (P80 eller
+                  P95), i begge visningene — krever ikke nytt søk. */}
               {importantToggle}
             </div>
 
@@ -6998,7 +7007,7 @@ export default function TripPlanner() {
                 <button
                   aria-pressed={sortMode === "safe"}
                   onClick={() => setSortMode("safe")}
-                  title="Sorter etter når du er fremme 4 av 5 dager (P80), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst."
+                  title={certainty === "high" ? "Sorter etter når du er fremme 19 av 20 dager (P95), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst." : "Sorter etter når du er fremme 4 av 5 dager (P80), med overgangsrisiko regnet inn. Forslag som ikke er ferdig beregnet havner nederst."}
                   className={cn("px-2.5 py-1 rounded inline-flex items-center gap-1", sortMode === "safe" ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
                 >
                   Trygg ankomst
@@ -7024,27 +7033,37 @@ export default function TripPlanner() {
                 ))}
               </div>
             </div>
-            {arrivalDeadline != null && safeVerdict && (
-              <div className={cn(
-                "border-l-[6px] bg-card pl-3 pr-3 py-2 text-[15px] leading-snug",
-                safeVerdict.kind === "latest" ? "border-foreground" : "border-amber-500",
-              )}>
-                {safeVerdict.kind === "latest" ? (
-                  <span>
-                    <strong>Dra senest {formatTime(new Date(safeVerdict.depMs!).toISOString())}</strong> for å være fremme innen{" "}
-                    {formatTime(new Date(arrivalDeadline).toISOString())} minst 4 av 5 dager (P80-ankomst {formatTime(new Date(safeVerdict.arrMs!).toISOString())}).
-                    {safestKey && boardingSentence(p80Reports.get(safestKey), "normal") && (
-                      <> {boardingSentence(p80Reports.get(safestKey), "normal")}</>
-                    )}
-                  </span>
-                ) : (
-                  <span>
-                    Ingen av forslagene på lista er fremme innen {formatTime(new Date(arrivalDeadline).toISOString())} 4 av 5 dager.
-                    Prøv «Tidligere avganger».
-                  </span>
-                )}
-              </div>
-            )}
+            {arrivalDeadline != null && safeVerdict && (() => {
+              const t = (ms: number) => formatTime(new Date(ms).toISOString());
+              // Samme ord og grenser som frequencyWords()/ON_TIME_TARGET: «minst»
+              // ville sagt 80 %, men grensen er 77,5 % (avrundes til fire av fem).
+              const how = certainty === "high" ? "nesten alltid" : "fire av fem dager";
+              const pct = (p: number) => `${Math.round(p * 100)} %`;
+              if (safeVerdict.kind === "latest") {
+                const board = safestKey ? boardingSentence(p80Reports.get(safestKey), certainty) : null;
+                const hint = safeVerdict.saferHint;
+                return (
+                  <div className="border-l-[6px] border-foreground bg-card pl-3 pr-3 py-2 text-[15px] leading-snug">
+                    <strong>Dra senest {t(safeVerdict.depMs)}</strong> for å være fremme innen {t(arrivalDeadline)} {how}
+                    {safeVerdict.pOnTime != null || safeVerdict.arrMs != null ? <> (</> : null}
+                    {safeVerdict.pOnTime != null && <>i tide {pct(safeVerdict.pOnTime)} av dagene</>}
+                    {safeVerdict.pOnTime != null && safeVerdict.arrMs != null && ", "}
+                    {safeVerdict.arrMs != null && <>{certainty === "high" ? "P95" : "P80"}-ankomst {t(safeVerdict.arrMs)}</>}
+                    {safeVerdict.pOnTime != null || safeVerdict.arrMs != null ? ")" : null}.
+                    {hint && <> Kl. {t(hint.depMs)} er tryggere: i tide {pct(hint.pOnTime)} av dagene.</>}
+                    {board && <> {board}</>}
+                  </div>
+                );
+              }
+              const best = safeVerdict.bestIdx != null ? tripPatterns[safeVerdict.bestIdx] : null;
+              return (
+                <div className="border-l-[6px] border-amber-500 bg-card pl-3 pr-3 py-2 text-[15px] leading-snug">
+                  Ingen av forslagene på lista er fremme innen {t(arrivalDeadline)} {how}.
+                  {best && safeVerdict.bestP != null && <> Best er kl. {formatTime(best.expectedStartTime)}: i tide {pct(safeVerdict.bestP)} av dagene.</>}
+                  {" "}Prøv «Tidligere avganger»{certainty === "high" ? ", eller ta bort «Viktig avtale»" : ""}.
+                </div>
+              );
+            })()}
           </>
             )}
             {pageCursors.prev && (!simple || showAllSimple || simpleAnswer?.kind === "none-in-time") && (
@@ -7195,13 +7214,14 @@ export default function TripPlanner() {
               <p>
                 <strong>Når vi har lite data om et bytte</strong>, anslår vi det ut fra hvor presise de to
                 linjene er hver for seg. <strong>Bybanen</strong> finnes nesten ikke i sanntidsdataene, så
-                der bruker vi Bybanen AS sine egne tall (99,3 % i rute på linje 1 i 2023). Har vi ingen
-                data i det hele tatt, sier kortet det – reisen vises uansett, med rutetiden.
+                der bruker vi Bybanen AS sine egne tall (99,3 % i rute på linje 1 i 2023). Mangler vi
+                målinger for en linje, anslår vi den ut fra lignende linjer (samme type og lengde), og
+                kortet sier det. Finnes ingen slike, vises rutetiden.
               </p>
               <p>
-                <strong>Anbefalingen</strong> veier ventetid mot risikoen for å komme for sent. Går
-                avgangene ofte, koster det lite å ta en tidligere; går de sjelden, velger vi ikke en time
-                tidligere bare for å være helt sikre. «Viktig avtale» legger mye mer vekt på å rekke frem.
+                <strong>Anbefalingen</strong> er den seneste avgangen som er fremme i tide fire av fem
+                dager – med «Viktig avtale» nesten alltid (19 av 20). Er en avgang litt tidligere
+                mye sikrere, står den rett under.
               </p>
               <p className="text-muted-foreground">
                 Det er historikk, ikke en garanti: ulykker, vær og streik kan alltid gi dårligere dager.
@@ -7299,13 +7319,13 @@ export default function TripPlanner() {
                   <span className="text-muted-foreground font-mono">P80</span> Punktlighet
                 </p>
                 <p>
-                  Tiden du er fremme innen 4 av 5 dager. Har reisen overganger, tas
-                  sannsynligheten for å <em>miste</em> dem med i regnestykket: rekker du alle
-                  overganger f.eks. 90 % av dagene, leses tallet av på 89. persentil av «alt
-                  går etter planen» — ikke 80. — fordi de resterende dagene allerede ligger
-                  senere. Rekker du alle overganger sjeldnere enn 80 % av dagene, finnes ikke
-                  P80 i den grenen i det hele tatt; da sier merket «P80 = mistet overgang», og
-                  ankomsten avgjøres av hvilken avgang du får i stedet (se overgangsanalysen).
+                  Tiden du er fremme innen 4 av 5 dager (P95: 19 av 20). Har reisen
+                  overganger, er dagene du <em>mister</em> et bytte regnet med: da tar du
+                  plan B, og de dagene teller med plan Bs ankomst. Uten plan B, og når du
+                  mister byttet mer enn 1 av 5 dager, finnes ikke tallet; da sier merket
+                  «P80 = mistet overgang» (se overgangsanalysen). «Dra senest» og «Senest
+                  trygge» er det samme valget som i enkel visning: den seneste avgangen som er
+                  fremme i tide fire av fem dager, med «Viktig avtale» 19 av 20.
                   Regnet ut fra de rå historiske observasjonene, direkte i nettleseren din.
                 </p>
               </div>
@@ -7314,14 +7334,14 @@ export default function TripPlanner() {
             <div className="border-t pt-3 space-y-2">
               <div className="flex items-start gap-2">
                 <CheckCircle className="h-3 w-3 text-green-500 mt-0.5 flex-shrink-0" />
-                <p><strong>Datakilde:</strong> Sanntidsdata fra SIRI ET (Entur). Forsinkelse = faktisk tid − planlagt tid. Buss, ekspressbuss, T-bane, trikk og bybane, tog, båt og fly har forsinkelsesdata. Legg vi mangler data for, er merket «mangler data».</p>
+                <p><strong>Datakilde:</strong> Sanntidsdata fra SIRI ET (Entur). Forsinkelse = faktisk tid − planlagt tid. Buss, ekspressbuss, T-bane, trikk og bybane, tog, båt og fly har forsinkelsesdata. Mangler vi målinger for en linje, anslår vi den ut fra lignende linjer (samme type og lengde) og merker tiden med «~». Finnes ingen slike, står det «mangler data», og tiden er rutetiden.</p>
               </div>
               <div className="flex items-start gap-2">
                 <Calendar className="h-3 w-3 text-primary mt-0.5 flex-shrink-0" />
                 <p><strong>Periode:</strong>{" "}
                   {statsWindowOverrides
-                    ? "Du har valgt statistikkperiode selv under «Flere filtre». Alle forsinkelsestall på siden regnes fra de valgte datoene — de er ikke lenger låst til dagtypen for reisedatoen."
-                    : `Tallene bygger kun på historiske dager med samme dagtype som reisedatoen (${DAY_TYPE_LABELS[tripDayType] ?? tripDayType}), slik at f.eks. en onsdagsreise ikke blandes med lørdagsdata. Du kan overstyre dette under «Flere filtre».`}
+                    ? "Du har valgt statistikkperiode selv under «Filtre». Alle forsinkelsestall på siden regnes fra de valgte datoene — de er ikke lenger låst til dagtypen for reisedatoen."
+                    : `Tallene bygger kun på historiske dager med samme dagtype som reisedatoen (${DAY_TYPE_LABELS[tripDayType] ?? tripDayType}), slik at f.eks. en onsdagsreise ikke blandes med lørdagsdata. Du kan overstyre dette under «Filtre».`}
                 </p>
               </div>
               <div className="flex items-start gap-2">

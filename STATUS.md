@@ -3,7 +3,27 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-08
+**Sist oppdatert**: 2026-12-10
+
+## Endringslogg — 2026-12-10: «Vis alle tall» følger valgene i enkel visning
+
+Gjennomgang av full visning mot beslutningene (docs/forenkling.md, Emilie 10.12):
+
+- **«Viktig avtale» fantes ikke i full visning**, og «Dra senest», merket
+  «Senest trygge»/«Tryggest» og sorteringen «Trygg ankomst» regnet alltid med
+  fire av fem dager (P80-ankomst før fristen). Lagunen → Åsane, fremme 22:15:
+  enkel visning med «Viktig avtale» anbefalte 21:01, full visning 21:13 (Vy 190,
+  i tide 92 %). Nå er knappen i begge visningene, og full visning bruker
+  `simpleAnswer` (seneste avgang i tide `ON_TIME_TARGET[certainty]`), med
+  tekstrådet om en litt tidligere og mye sikrere avgang. P95 med «Viktig avtale».
+- **Tekster som beskrev gamle regler** er rettet: P80 «avlest på 89. persentil»
+  (nå blanding av plan A og plan B), legg uten data «mangler data» (nå anslått
+  ut fra lignende linjer, M1), «Flere filtre» (heter «Filtre»), og i «Hvordan vet
+  dere det?» «Anbefalingen veier ventetid mot risikoen» (kostnadsregelen, erstattet
+  30.11) og «med rutetiden» for linjer uten data.
+- Ikke gjort her: de fargede merkene i full visning (prosent-merker, «Gange»,
+  «Direkte», statusmerket, P50/P80/P95 i farger) og de doble estimatvalgene
+  («Vis estimater» mot «Vis estimert forsinkelse») — stilvalg for overhalingen.
 
 ## Endringslogg — 2026-12-08 (3): grafisk overhaul — stil «Lesbar» (D)
 
