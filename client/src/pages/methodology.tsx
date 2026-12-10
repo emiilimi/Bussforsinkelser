@@ -457,9 +457,9 @@ export default function Methodology() {
               I overgangsanalysen vises de to sporene også hver for seg. Med 1–2
               observasjoner blir et enkelt spor enten 0 % eller 100 % — det finnes
               ingen mellomting når man teller binært over én dag. Det kan se rart ut
-              (0 % med margin, men 100 % med spurt), men er korrekt: den ene dagen var
-              gapet stort nok til å rekke ved spurt, men ikke med vanlig gangfart +
-              margin. Merket på kortet er det veide snittet, og blir ikke ekstremt av
+              (0 % med margin, men 100 % med spurt når «Løp hvis du må» er på), men er
+              korrekt: den ene dagen var gapet stort nok til å rekke ved å løpe, men
+              ikke med vanlig gangfart + margin. Merket på kortet er det veide snittet, og blir ikke ekstremt av
               noen få dager. Antall dager vises alltid, så du kan vurdere
               påliteligheten selv.
             </p>
@@ -885,12 +885,17 @@ export default function Methodology() {
             </Formula>
 
             <Formula
-              name="Spurt-gangtid"
-              expr={"sprintRatio = ganghastighet / spurthastighet\nspurt_gangtid = gangtid × sprintRatio\nP(spurt) = P(rekker) med buffer = spurt_gangtid + 10 sek"}
+              name="«Løp hvis du må»"
+              expr={"løpetid = gangtid × gangfart / 12 km/t\nkrav = min(gangtid + margin, løpetid + 10 sek)\nP(rekker) = P(gap ≥ krav)"}
             >
-              Entur oppgir gangtiden ved din valgte ganghastighet; spurt-varianten
-              skalerer den, den måles ikke på nytt. De 10 sekundene er en fast
-              sikkerhetsmargin.
+              Et valg under Innstillinger, av som standard. Er det av, regnes hvert
+              bytte med vanlig gange pluss margin. Er det på, teller et bytte som
+              rukket hvis du rekker det ved å løpe: kravet blir det minste av
+              gange + margin og løpetid + 10 sek, og det tallet brukes på kortet, i
+              totalen og i anbefalingen. Gangtiden er Enturs (ved gangfarten du har
+              valgt under Filtre); løpetiden er den samme strekningen skalert til
+              12 km/t, den måles ikke på nytt. Raden «Spurt» i overgangsanalysen
+              vises bare når valget er på.
             </Formula>
 
             <Formula

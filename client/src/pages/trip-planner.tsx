@@ -248,6 +248,22 @@ function requiredMarginMin(legA: TripLeg, legB: TripLeg, walkMin: number): numbe
   return walkMin <= 0 && legA.mode === "metro" && legB.mode === "metro" ? 0 : TRANSFER_MARGIN_MIN;
 }
 
+/** Valgene for gangfart i Filtre (km/t → navn). 5 km/t er vanlig gange. */
+const WALK_SPEED_NAMES: Record<number, string> = { 3: "Sakte", 4: "Rolig", 5: "Vanlig", 6: "Rask", 7: "Svært rask" };
+
+/** «Løp hvis du må» (Innstillinger, Emilie 9.12): løpefarten når krysset er
+ *  på. Av = løpefart lik gangfart, og ingen spurt i regnestykket. */
+const RUN_SPEED_KMH = 12;
+const SPRINT_SPEED_LABEL = `${RUN_SPEED_KMH} km/t + ${SPRINT_MARGIN_SEC} sek`;
+
+/** Tiden et bytte krever (min): gange + margin, eller — med «Løp hvis du
+ *  må» (runRatio = gangfart / løpefart < 1) — løping + 10 sek, det som er
+ *  minst (T-bane uten gange krever 0 min og blir ikke strengere av å løpe). */
+function transferNeedMin(walkMin: number, marginMin: number, runRatio: number): number {
+  const normal = walkMin + marginMin;
+  return runRatio < 1 ? Math.min(normal, walkMin * runRatio + SPRINT_MARGIN_MIN) : normal;
+}
+
 /** requiredMarginMin per bytte i reisen, i samme rekkefølge som transferWalkTimes. */
 function transferMargins(pattern: TripPattern): number[] {
   const transit = pattern.legs.filter((l) => l.mode !== "foot");
@@ -1468,6 +1484,8 @@ async function planMakeProb(
   pattern: TripPattern,
   statsWindow: ResolvedStatsWindow,
   dq: DuckQueryFn,
+  /** gangfart / løpefart; 1 = «Løp hvis du må» av. */
+  runRatio = 1,
 ): Promise<{ makeProb: number; daysMin: number | null }> {
   let makeProb = 1;
   let daysMin: number | null = null;
@@ -1488,7 +1506,7 @@ async function planMakeProb(
     if (gaps.length > 0) {
       // Samme samlede estimat som hovedplanen (se shrunkProb)
       // Samme margin som hovedplanens «Rekker du byttet» (probs.default)
-      const p = shrunkProb(ownGaps, poolGaps, (walks[t] ?? 0) + (margins[t] ?? TRANSFER_MARGIN_MIN));
+      const p = shrunkProb(ownGaps, poolGaps, transferNeedMin(walks[t] ?? 0, margins[t] ?? TRANSFER_MARGIN_MIN, runRatio));
       makeProb *= Math.max(0, p);
       daysMin = daysMin == null ? gaps.length : Math.min(daysMin, gaps.length);
     }
@@ -1516,6 +1534,8 @@ function useFallbackChain(opts: {
   legBIdx: number;
   selectedModes: string[];
   walkSpeedKmh: number;
+  /** Løpefart når «Løp hvis du må» er på, ellers lik gangfarten. */
+  sprintSpeedKmh?: number;
   transferMarginMin: number;
   duckReady: boolean;
   duckQuery: DuckQueryFn;
@@ -1524,7 +1544,7 @@ function useFallbackChain(opts: {
   const {
     enabled, transferQuayId, destination, missProb, missArrivalIso,
     missedDepartureIso, missedSjId, planA, legBIdx,
-    selectedModes, walkSpeedKmh, transferMarginMin, duckReady, duckQuery,
+    selectedModes, walkSpeedKmh, sprintSpeedKmh = walkSpeedKmh, transferMarginMin, duckReady, duckQuery,
     statsWindow,
   } = opts;
 
@@ -1540,6 +1560,7 @@ function useFallbackChain(opts: {
       missProb.toFixed(3),
       transferMarginMin,
       walkSpeedKmh,
+      sprintSpeedKmh,
       selectedModes.join(","),
       statsWindowKey(statsWindow),
     ],
@@ -1559,7 +1580,7 @@ function useFallbackChain(opts: {
       const ctx: PlanBCtx = { destination: destination!, modes: selectedModes, walkSpeedKmh };
 
       const analyzePattern = (pattern: TripPattern) =>
-        planMakeProb(pattern, statsWindow, duckReady ? duckQuery : NO_DUCK);
+        planMakeProb(pattern, statsWindow, duckReady ? duckQuery : NO_DUCK, walkSpeedKmh / sprintSpeedKmh);
 
       for (let depth = 0; q && depth < FALLBACK_MAX_DEPTH && needProb >= FALLBACK_PROB_FLOOR; depth++) {
         const cands = planBCandidates(await searchPlanB([q], ctx)[0], q);
@@ -2488,6 +2509,10 @@ type TransferInfo = {
   buffer: number;         // totalt planlagt gap (minutter)
   walkTime: number;       // gangtid mellom A og B (minutter)
   sprintWalkTime: number; // gangtid skalert til spurt-tempo
+  /** «Løp hvis du må» er på: probs.default regner med løping (transferNeedMin). */
+  running: boolean;
+  /** Tiden byttet krever (min) i probs.default: gange + margin, eller løping. */
+  need: number;
   probs: TransferProbs;   // 3 empiriske sannsynligheter, -1 = ukjent
   /** Margin byttet krever utover gangtiden (requiredMarginMin): 0 for
    *  T-bane → T-bane uten gange, ellers TRANSFER_MARGIN_MIN. */
@@ -2572,7 +2597,7 @@ function LiveTransferView({ info }: { info: TransferInfo }) {
   const inName = info.fromLine ? `linje ${info.fromLine}` : "avgangen du kommer med";
   const outName = info.toLine ? `linje ${info.toLine}` : "avgangen du bytter til";
   const pct = Math.round(info.probs.default * 100);
-  const need = info.walkTime + info.marginMin;
+  const need = info.need;
   const liveGap = (new Date(view.expDep).getTime() - new Date(view.expArr).getTime()) / 60000;
   const gapCell = (g: number) => (g >= 0 ? `${minText(g)} min` : `${minText(-g)} min for sent`);
   const noLiveCell = <span className="text-muted-foreground">ingen sanntid</span>;
@@ -2631,8 +2656,12 @@ function LiveTransferView({ info }: { info: TransferInfo }) {
       </div>
       <p className="text-[11px] text-muted-foreground">
         Du trenger {need > 0 ? `${minText(need)} min` : "ingen tid"}
-        {info.walkTime > 0 && <> ({minText(info.walkTime)} min gange{info.marginMin > 0 && <> + {info.marginMin} min margin</>})</>}
-        {info.walkTime <= 0 && info.marginMin > 0 && <> (margin)</>}
+        {info.running && info.walkTime > 0 && need < info.walkTime + info.marginMin
+          ? <> ({minText(info.sprintWalkTime)} min løping + {SPRINT_MARGIN_SEC} sek)</>
+          : <>
+            {info.walkTime > 0 && <> ({minText(info.walkTime)} min gange{info.marginMin > 0 && <> + {info.marginMin} min margin</>})</>}
+            {info.walkTime <= 0 && info.marginMin > 0 && <> (margin)</>}
+          </>}
         {info.marginMin === 0 && <> – T-bane til T-bane uten gange</>}.
       </p>
       {(errParts.length > 0 || otherSide) && (
@@ -2709,7 +2738,9 @@ function TransferAnalysisDialog({
           <div className="flex flex-col gap-2 text-xs">
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground">
-                {info.marginMin > 0
+                {info.running && info.need < info.walkTime + info.marginMin
+                  ? <>Rekker byttet når du løper ({SPRINT_SPEED_LABEL}):</>
+                  : info.marginMin > 0
                   ? <>Rekker byttet med minst {info.marginMin} min til overs:</>
                   : <>Rekker byttet (T-bane til T-bane uten gange, ingen margin trengs):</>}
               </span>
@@ -2760,8 +2791,10 @@ function TransferAnalysisDialog({
               </span>
 
               {([
-                [`Med ${info.marginMin} min margin:`, "default"],
-                [`Spurt (${sprintSpeedKmh.toFixed(1)} km/t + ${SPRINT_MARGIN_SEC} sek):`, "sprint"],
+                [`Med ${info.marginMin} min margin:`, "user"],
+                // Spurt bare når «Løp hvis du må» er på — ellers er løpefarten
+                // lik gangfarten og raden sier ingenting nytt (Emilie 9.12).
+                ...(info.running ? [[`Spurt (${sprintSpeedKmh.toFixed(0)} km/t + ${SPRINT_MARGIN_SEC} sek):`, "sprint"] as const] : []),
               ] as const).map(([label, key]) => (
                 <Fragment key={key}>
                   <span className="text-muted-foreground">{label}</span>
@@ -2787,7 +2820,7 @@ function TransferAnalysisDialog({
               treffer som regel din egen avgang, og gir mest ekstra data på dager din avgang ikke
               gikk. Merket på kortet og totalen bruker et <strong>veid snitt</strong>: dine{" "}
               {info.actual.days} dager teller fullt, de sammenlignbare som {POOL_PRIOR_DAYS} dager
-              {info.probs.default >= 0 && <> (med {info.marginMin} min margin: {Math.round(info.probs.default * 100)} %)</>}.
+              {info.probs.default >= 0 && <> ({info.running ? "når du løper hvis du må" : `med ${info.marginMin} min margin`}: {Math.round(info.probs.default * 100)} %)</>}.
               Det traff bedre enn hvert av tallene alene i en test på historikken.
             </div>
 
@@ -2882,7 +2915,8 @@ function TransferAnalysisDialog({
                         // direkte sammenlignbare. made = minst byttets margin
                         // (info.marginMin: 1 min, 0 for T-bane → T-bane uten gange).
                         const margin = o.gap - info.walkTime;
-                        const made = margin >= info.marginMin;
+                        // Samme krav som tallet over: gange + margin, eller løping.
+                        const made = o.gap >= info.need;
                         return (
                           <tr key={o.date} className="border-t border-border/50">
                             <td className="py-1 px-2 whitespace-nowrap font-sans">
@@ -2916,7 +2950,9 @@ function TransferAnalysisDialog({
                   <strong>avgang</strong> = når linje {info.toLine ?? "ut"} gikk.{" "}
                   <strong>Margin</strong> = hvor mye tid du hadde utover selve gangtiden
                   ({minText(info.walkTime)} min) — «Rakk byttet?» krever minst{" "}
-                  {info.marginMin} min{info.marginMin === 0 && " (T-bane til T-bane uten gange)"}.
+                  {info.running && info.need < info.walkTime + info.marginMin
+                    ? <>{minText(info.need - info.walkTime)} min (du løper hvis du må: {SPRINT_SPEED_LABEL})</>
+                    : <>{info.marginMin} min{info.marginMin === 0 && " (T-bane til T-bane uten gange)"}</>}.
                   {isActualDepartureSource(info.source) ? (
                     <> Tidene er faktisk målte for dine to avganger.</>
                   ) : (
@@ -3049,6 +3085,7 @@ type PlanBProps = {
   destination: Record<string, unknown>;
   selectedModes: string[];
   walkSpeedKmh: number;
+  sprintSpeedKmh?: number;
   transferMarginMin: number;
   duckReady: boolean;
   duckQuery: DuckQueryFn;
@@ -3066,7 +3103,7 @@ const oftenDays = (p: number) =>
  */
 function usePlanBChain({
   pattern, legAIdx, missProb, duckStats, destination, selectedModes,
-  walkSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
+  walkSpeedKmh, sprintSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
 }: PlanBProps) {
   const legA = pattern.legs[legAIdx];
 
@@ -3109,6 +3146,7 @@ function usePlanBChain({
     legBIdx: legB ? pattern.legs.indexOf(legB) : -1,
     selectedModes,
     walkSpeedKmh,
+    sprintSpeedKmh,
     transferMarginMin,
     duckReady,
     duckQuery,
@@ -3515,6 +3553,7 @@ function TransferFallbacks({
   destination,
   selectedModes,
   walkSpeedKmh,
+  sprintSpeedKmh,
   transferMarginMin,
   duckReady,
   duckQuery,
@@ -3531,7 +3570,7 @@ function TransferFallbacks({
 }) {
   const { legA, legB, chain, isLoading, isError, refetch } = usePlanBChain({
     pattern, legAIdx, missProb, duckStats, destination, selectedModes,
-    walkSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
+    walkSpeedKmh, sprintSpeedKmh, transferMarginMin, duckReady, duckQuery, statsWindow,
   });
 
   // Hvilken plan-node som viser graf/detaljer: "A", "0", "0-alt-1", ...
@@ -3855,17 +3894,22 @@ function TripCard({
       const userMarginNeed = marginNeed === 0 ? 0 : transferMarginMin;
       const sprintRatio = sprintSpeedKmh > 0 ? walkSpeedKmh / sprintSpeedKmh : 1;
       const sprintWalkTime = walkTime * sprintRatio;
+      // «Løp hvis du må»: byttet regnes med løping når det gir minst krav.
+      const running = sprintRatio < 1;
+      const need = transferNeedMin(walkTime, marginNeed, sprintRatio);
 
       const totalGap = (new Date(legB.expectedStartTime).getTime() - new Date(legA.expectedEndTime).getTime()) / 60000;
 
       // Umulig overgang (gap mindre enn ren gangtid) — flagges eksplisitt i
       // stedet for å skjules, slik at manuelt byttede avganger vises som brutte.
-      if (totalGap < walkTime) {
+      if (totalGap < (running ? sprintWalkTime : walkTime)) {
         transfers.push({
           buffer: totalGap,
           marginMin: marginNeed,
           walkTime,
           sprintWalkTime,
+          running,
+          need,
           probs: { default: -1, user: -1, sprint: -1 },
           daysObserved: 0,
           source: "none",
@@ -3933,7 +3977,7 @@ function TripCard({
         const f = (buf: number) =>
           !hasDelayData || g.length === 0 ? -1 : probFromGaps(g, buf);
         return {
-          default: f(walkTime + marginNeed),
+          default: f(need),
           user: f(walkTime + userMarginNeed),
           // Spurt: gangtiden skalert til spurt-tempo + 10 sek sikkerhetsmargin
           sprint: f(sprintWalkTime + SPRINT_MARGIN_MIN),
@@ -3987,7 +4031,7 @@ function TripCard({
         }
         return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
       };
-      const estDefault = estimate(walkTime + marginNeed);
+      const estDefault = estimate(need);
       // Sanntidsvisningen i overgangsanalysen: rutetid mot Entur nå, hvor ofte
       // skjermtiden bommer med mer enn 1 min (fra PROGNOSIS_ERROR), og hva
       // tallet hadde vært uten sanntid (samme blanding som ellers, etter rutetiden).
@@ -3997,7 +4041,6 @@ function TripCard({
         const aimedDep = legB.aimedStartTime ?? legB.expectedStartTime;
         const aimedGap = (new Date(aimedDep).getTime() - new Date(aimedArr).getTime()) / 60000;
         const share = (g: number[], f: (v: number) => boolean) => g.filter(f).length / g.length;
-        const need = walkTime + marginNeed;
         const pMargHist = histArr ? transferProbFromMarginals(aimedGap, need, histArr, histDep) : null;
         liveView = {
           aimedArr, aimedDep, expArr: legA.expectedEndTime, expDep: legB.expectedStartTime,
@@ -4020,6 +4063,8 @@ function TripCard({
         marginMin: marginNeed,
         walkTime,
         sprintWalkTime,
+        running,
+        need,
         probs: combinedProbs,
         daysObserved: gaps.length,
         source,
@@ -4038,7 +4083,7 @@ function TripCard({
           probs: probsFrom(gapResult?.pool.gaps ?? []),
         },
         model: {
-          basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(walkTime + marginNeed), reference,
+          basis: estDefault.basis, nEff: estDefault.nEff, pMarg: margProb(need), reference,
           live: { from: liveA, to: liveB, toHasHistory: depGrid != null, gapShift, measuredDays: nJoint, view: liveView },
         },
       });
@@ -4780,6 +4825,7 @@ function TripCard({
                   destination,
                   selectedModes,
                   walkSpeedKmh,
+                  sprintSpeedKmh,
                   transferMarginMin,
                   duckReady,
                   duckQuery,
@@ -5636,24 +5682,17 @@ export default function TripPlanner() {
   }, []);
   const [walkSpeedKmh, setWalkSpeedState] = useState(() => readNumPref("sentur_gangfart", 5, 2, 8));
   const setWalkSpeedKmh = (v: number) => { setWalkSpeedState(v); writePref("sentur_gangfart", String(v)); };
-  // Probability-only filters (don't affect Entur routing):
-  // - transferMarginMin: extra buffer the user wants on top of pure walk time (e.g. 5 min)
-  // - sprintSpeedKmh: pace used when running the "spurt" scenario; defaults to walk speed
-  //   so that a sprint = walking at the chosen pace + 30 sec margin, until user overrides.
   // Fast 1 min (2026-11-30): «Ekstra tid ved bytte» som innstilling ble
   // fjernet (forvirrende). Brukes bare i overgangsanalysen, der de faktiske
   // ankomstene vises dag for dag: «rakk du byttet?» = minst 1 min utover gangen.
   const transferMarginMin = 1;
-  const [sprintSpeedKmh, setSprintSpeedState] = useState<number | null>(() => readNumPref("sentur_spurt", 12, 2, 20));
-  const setSprintSpeedKmh = (v: number) => { setSprintSpeedState(v); writePref("sentur_spurt", String(v)); };
-
-  // Sprint speed must always be ≥ walk speed (you can't "sprint" slower than your walk).
-  // When walk speed increases past the current sprint setting, bump sprint up to match.
-  useEffect(() => {
-    if (sprintSpeedKmh != null && sprintSpeedKmh < walkSpeedKmh) {
-      setSprintSpeedKmh(walkSpeedKmh);
-    }
-  }, [walkSpeedKmh, sprintSpeedKmh]);
+  // «Løp hvis du må» (Innstillinger, Emilie 9.12) erstatter spurt-glideren:
+  // på = byttene regnes med løping (RUN_SPEED_KMH) og spurt-raden vises i
+  // overgangsanalysen; av = løpefart lik gangfart. Av som standard, så
+  // løfteloggen og sveipet regner som før.
+  const [runIfNeeded, setRunState] = useState(() => readNumPref("sentur_lop", 0, 0, 1) === 1);
+  const setRunIfNeeded = (on: boolean) => { setRunState(on); writePref("sentur_lop", on ? "1" : "0"); };
+  const sprintSpeedKmh = runIfNeeded ? Math.max(RUN_SPEED_KMH, walkSpeedKmh) : walkSpeedKmh;
 
   const [maxTransfers, setMaxTransfers] = useState("any");
   // Overgangstid til Entur i hele minutter, fra «Tid til å bytte». 0 søker
@@ -6398,7 +6437,7 @@ export default function TripPlanner() {
             // «Sjekker …» da den ble brukt her). Uten data: som før.
             const [{ makeProb }, after] = await Promise.all([
               Promise.race([
-                planMakeProb(best, resolvedStatsWindow, NO_DUCK),
+                planMakeProb(best, resolvedStatsWindow, NO_DUCK, walkSpeedKmh / sprintSpeedKmh),
                 new Promise<{ makeProb: number }>((res) => setTimeout(() => res({ makeProb: 1 }), 5000)),
               ]).catch(() => ({ makeProb: 1 })),
               afterP,
@@ -6439,7 +6478,7 @@ export default function TripPlanner() {
       // det samme, og ellers ville forslaget stått og ventet for alltid.
       setPlanB((prev) => new Map(prev).set(k, worst));
     });
-  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, mergedAway, resolvedStatsWindow]);
+  }, [destinationLocation, tripPatterns, p80Reports, selectedModes, walkSpeedKmh, sprintSpeedKmh, mergedAway, resolvedStatsWindow]);
 
   // Ett-trykks-søk fra «Siste reiser»: sett stopp, tid = nå, avgang — og søk
   // på neste tick (samme triks som URL-gjenopprettingen over: setState er
@@ -6598,8 +6637,7 @@ export default function TripPlanner() {
                 byttetidTimer.current = window.setTimeout(() => tripMutation.mutate(undefined), 600);
               }
             }}
-            walkSpeedKmh={walkSpeedKmh} setWalkSpeedKmh={setWalkSpeedKmh}
-            sprintSpeedKmh={sprintSpeedKmh ?? walkSpeedKmh} setSprintSpeedKmh={setSprintSpeedKmh}
+            runIfNeeded={runIfNeeded} setRunIfNeeded={setRunIfNeeded}
             wheelchair={wheelchairAccessible} setWheelchair={setWheelchairAccessible}
             hasResults={tripPatterns.length > 0}
             onClose={() => setShowSettings(false)}
@@ -6759,7 +6797,7 @@ export default function TripPlanner() {
                 </div>
 
                 <p className="text-xs text-muted-foreground">
-                  Tid til å bytte, gangfart og universell utforming står under{" "}
+                  Tid til å bytte, «Løp hvis du må» og universell utforming står under{" "}
                   <button type="button" className="underline underline-offset-2" onClick={() => setShowSettings(true)}>Innstillinger</button>.
                 </p>
                 <div className="grid gap-4 grid-cols-2 md:grid-cols-4">
@@ -6779,8 +6817,23 @@ export default function TripPlanner() {
                       </SelectContent>
                     </Select>
                   </div>
-
-
+                  {/* Gangfart tilbake i Filtre (Emilie 9.12) — den endrer hvilke
+                      reiser Entur gir, som de andre filtrene. Huskes fortsatt. */}
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Gangfart</Label>
+                    <Select value={String(walkSpeedKmh)} onValueChange={(v) => setWalkSpeedKmh(Number(v))}>
+                      <SelectTrigger className="h-9 text-sm" aria-label="Gangfart">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([3, 4, 5, 6, 7, walkSpeedKmh])).sort((a, b) => a - b).map((v) => (
+                          <SelectItem key={v} value={String(v)}>
+                            {WALK_SPEED_NAMES[v] ? `${WALK_SPEED_NAMES[v]} (${v} km/t)` : `${String(v).replace(".", ",")} km/t`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
 
                 {/* Statistikkperiode — hvilke historiske dager tallene bygger på.
@@ -7117,7 +7170,7 @@ export default function TripPlanner() {
                 windowOverrides={statsWindowOverrides}
                 transferMarginMin={transferMarginMin}
                 walkSpeedKmh={walkSpeedKmh}
-                sprintSpeedKmh={sprintSpeedKmh ?? walkSpeedKmh}
+                sprintSpeedKmh={sprintSpeedKmh}
                 duckReady={duckReady}
                 duckQuery={duckQuery}
                 expanded={expandedKeys.has(patternKey(pattern))}

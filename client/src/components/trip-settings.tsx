@@ -2,14 +2,16 @@
  * Innstillinger for reiseplanleggeren (2026-11-30): personlige valg som huskes
  * i nettleseren — i motsetning til «Flere filtre», som gjelder ett søk.
  *
- * Skillet: hører valget til DEG (hvor fort du går, om du heller løper enn
- * venter, hvor lang tid du vil ha til å bytte), står det her. Hører det til REISEN
- * (transportmidler, maks overganger, statistikkperiode), står det i filtrene.
+ * Skillet: hører valget til DEG (om du kan løpe for å rekke en buss, hvor lang
+ * tid du vil ha til å bytte), står det her. Hører det til REISEN
+ * (transportmidler, maks overganger, gangfart, statistikkperiode), står det i
+ * filtrene — gangfart flyttet tilbake dit 9.12 (Emilie).
  * Framtidige valg av samme slag (vekting: få bytter / kortest reisetid /
  * kortest gange, sykkel på T-banen) hører også hjemme her.
  */
 import { Slider } from "@/components/ui/slider";
 import { InfoTip } from "@/components/info-tip";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 function Choice<T extends string>({ label, value, options, onChange, help }: {
@@ -46,28 +48,11 @@ function Choice<T extends string>({ label, value, options, onChange, help }: {
   );
 }
 
-function Speed({ label, value, min, max, step, unit, onChange, help }: {
-  label: string; value: number; min: number; max: number; step: number; unit: string;
-  onChange: (v: number) => void; help?: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="text-sm font-medium flex items-center gap-1">
-        {label}: <span className="font-mono">{step < 1 ? value.toFixed(1) : value}</span> {unit}
-        {help && <InfoTip>{help}</InfoTip>}
-      </div>
-      <div className="pt-1 px-1">
-        <Slider value={[value]} onValueChange={(v) => onChange(v[0])} min={min} max={max} step={step} aria-label={label} />
-      </div>
-    </div>
-  );
-}
-
 export function TripSettings(props: {
   /** «Tid til å bytte», 0–10 min. 0 = også knappe bytter, 2 = Enturs standard. */
   byttetid: number; setByttetid: (v: number) => void; onByttetidCommit: () => void;
-  walkSpeedKmh: number; setWalkSpeedKmh: (v: number) => void;
-  sprintSpeedKmh: number; setSprintSpeedKmh: (v: number) => void;
+  /** «Løp hvis du må»: byttene regnes med løping, spurt vises i overgangsanalysen. */
+  runIfNeeded: boolean; setRunIfNeeded: (on: boolean) => void;
   wheelchair: boolean; setWheelchair: (on: boolean) => void;
   hasResults: boolean;
   onClose: () => void;
@@ -125,12 +110,33 @@ export function TripSettings(props: {
             {p.hasResults && " Søker på nytt når du slipper."}
           </p>
         </div>
-        <Speed label="Gangfart" value={p.walkSpeedKmh} min={2} max={8} step={0.1} unit="km/t"
-          onChange={p.setWalkSpeedKmh}
-          help="Brukes av Entur for gangen mellom holdeplasser, og av oss for å regne på byttene. Vanlig gange er rundt 5 km/t." />
-        <Speed label="Når du må løpe" value={p.sprintSpeedKmh} min={Math.ceil(p.walkSpeedKmh)} max={20} step={0.5} unit="km/t"
-          onChange={p.setSprintSpeedKmh}
-          help="Farten i «spurt»-tallet i full visning: hvor ofte du rekker byttet hvis du løper." />
+        <div className="space-y-1.5">
+          {/* Én knapp med teksten inni, som «Viktig avtale» (Emilie 9.12:
+              «Løp hvis du må» i stedet for en glider for løpefart). */}
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={p.runIfNeeded}
+            onClick={() => p.setRunIfNeeded(!p.runIfNeeded)}
+            className="inline-flex items-center gap-2 text-sm font-medium"
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "grid size-5 shrink-0 place-content-center rounded-sm border border-primary",
+                p.runIfNeeded && "bg-primary text-primary-foreground",
+              )}
+            >
+              {p.runIfNeeded && <Check className="h-4 w-4" />}
+            </span>
+            Løp hvis du må
+          </button>
+          <p className="text-xs text-muted-foreground">
+            {p.runIfNeeded
+              ? "Et bytte teller som rukket hvis du rekker det ved å løpe (ca. 12 km/t). Gjelder med en gang."
+              : "Byttene regnes med vanlig gange. Kryss av hvis du kan løpe for å rekke en buss."}
+          </p>
+        </div>
         <Choice
           label="Universell utforming"
           value={p.wheelchair ? "on" : "off"}
@@ -141,7 +147,7 @@ export function TripSettings(props: {
 
       <p className="text-xs text-muted-foreground border-t pt-2">
         Huskes i denne nettleseren.
-        {p.hasResults && " Gangfart og universell utforming gjelder fra neste søk."}
+        {p.hasResults && " Universell utforming gjelder fra neste søk."} Gangfart står under Filtre.
       </p>
     </section>
   );

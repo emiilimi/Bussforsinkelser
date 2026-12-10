@@ -5,6 +5,26 @@
 
 **Sist oppdatert**: 2026-12-10
 
+## Endringslogg — 2026-12-10 (2): «Løp hvis du må» og gangfart tilbake i Filtre
+
+Emilie 9.12: spurtfarten ble en avkrysning, og gangfarten skulle tilbake i filtrene.
+
+- **«Løp hvis du må»** (Innstillinger, `sentur_lop`, **av som standard**)
+  erstatter glideren «Når du må løpe». Er krysset på, regnes hvert bytte med
+  løping: kravet er `transferNeedMin()` = min(gange + margin, gangtid ×
+  gangfart/12 km/t + 10 sek). Det gjelder kortet («N av 10»), totalen,
+  anbefalingen, plan B (`planMakeProb(…, runRatio)`) og `pMake` på reserven.
+  Raden «Spurt» i overgangsanalysen vises bare når krysset er på; ellers er
+  løpefarten lik gangfarten. Tabellen «Rakk byttet?» følger samme krav.
+  Med krysset av er regnestykket uendret, så løfteloggen og sveipet
+  påvirkes ikke. `sentur_spurt` leses ikke lenger.
+- **Gangfart** står i Filtre igjen (nedtrekk: Sakte 3 / Rolig 4 / Vanlig 5 /
+  Rask 6 / Svært rask 7 km/t, og en tidligere lagret verdi som 4,8 vises som
+  den er). Huskes fortsatt i `sentur_gangfart`, og står bare ett sted.
+- Testet med ekte klikk på 375 px og desktop: Åsane → Straume, 3 → 450 kl.
+  08:03 gir 15 % uten løping og 20 % med (spurt-raden 19 %/18 %).
+  Lagunen → Bergen busstasjon, 26 → Bybanen 2, går fra 4 til 5 av 10.
+
 ## Endringslogg — 2026-12-10: «Vis alle tall» følger valgene i enkel visning
 
 Gjennomgang av full visning mot beslutningene (docs/forenkling.md, Emilie 10.12):

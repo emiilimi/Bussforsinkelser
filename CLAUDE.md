@@ -46,7 +46,7 @@ client/src/
     data-quality-banner.tsx  Outlier/missing-time varsler
     scrollable-chart.tsx   useYAxisDrag: dra-bar Y-akse for grafer
     delay-percentiles.tsx  DuckDB-WASM P50/P80/P95 persentilkort
-    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes («Tid til å bytte» 0–10 min — erstatter knappe bytter + overgangsglideren, gangfart, universell utforming)
+    trip-settings.tsx      Innstillinger på /reise: personlige valg som huskes («Tid til å bytte» 0–10 min — erstatter knappe bytter + overgangsglideren, «Løp hvis du må» — byttene regnes med løping 12 km/t, universell utforming). Gangfart står i Filtre (trip-planner.tsx)
     crowd-badge.tsx        «Hvor full er bussen?»-merker (reiseplanlegger-legg, avgangstavle)
     pax-stop-map.tsx       Stoppkart på /passasjerer (lazy Leaflet)
     share-button.tsx       Del/kopier-knapp som aldri feiler stille (lib/share.ts) — bruk denne, ikke navigator.share/clipboard direkte
