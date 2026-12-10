@@ -5,6 +5,21 @@
 
 **Sist oppdatert**: 2026-12-10
 
+## Endringslogg — 2026-12-10 (3): full visning i stil «Lesbar» — merkene blir tekst
+
+Emilie 10.12: de gamle fargede merkene i «Vis alle tall» hører til overhalingen.
+- `probabilityBadge()` og overgangslinja: tallet i vanlig tekst; under 90 %
+  (`KNAPT_BYTTE_BELOW`) samme varseltrekant som «Knapt bytte» — ingen
+  grønn/gul/rød pille eller trafikklysprikk.
+- Kortets hode: «Tryggest, fremme hh:mm» i fjordblå vanlig skrift (ikke
+  svarte versaler), varighet, «Byttet 15 %», «Direkte»/«Bare gange» og
+  «P80 +11,5 min» / «P80: mister byttet» / «P80 beregnes…» som tekst uten
+  pille eller stiplet ramme. «Rekker ikke», «ingen data», «beregner…» og
+  «Perrong A» likeså.
+- Statusen i metodeboksen («Statistikk klar» …) er tekst; rød bare ved feil.
+- Ikke gjort ennå: fargene på ~P50/P80/P95 og de to estimatvalgene — venter
+  på Emilies valg (P80 i rødt kolliderer med sanntid i rødt).
+
 ## Endringslogg — 2026-12-10 (2): «Løp hvis du må» og gangfart tilbake i Filtre
 
 Emilie 9.12: spurtfarten ble en avkrysning, og gangfarten skulle tilbake i filtrene.

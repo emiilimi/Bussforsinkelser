@@ -1755,15 +1755,22 @@ function delayBadge(delay: number | null, hasData: boolean) {
   return <Badge variant="destructive" className="text-[10px]">+{delay.toFixed(1)}m</Badge>;
 }
 
+/** Sjansen for å rekke et bytte, stil «Lesbar» (10.12): tallet i vanlig tekst,
+ *  ingen farget pille. Under KNAPT_BYTTE_BELOW får det samme varseltrekant som
+ *  «Knapt bytte» i enkel visning — det er den eneste fargen. */
 function probabilityBadge(prob: number) {
   const pct = Math.round(prob * 100);
-  if (prob > 0.90) {
-    return <Badge variant="outline" className="text-green-600 border-green-300 text-[10px]">{pct}%</Badge>;
-  }
-  if (prob > 0.60) {
-    return <Badge variant="outline" className="text-amber-600 border-amber-300 text-[10px]">{pct}%</Badge>;
-  }
-  return <Badge variant="destructive" className="text-[10px]">{pct}%</Badge>;
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold tabular-nums text-foreground">
+      {prob < KNAPT_BYTTE_BELOW && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden />}
+      {pct} %
+    </span>
+  );
+}
+
+/** «+11.5m» → «+11,5 min» for full visning. */
+function p80Text(s: string): string {
+  return s.replace(/m$/, " min").replace(".", ",");
 }
 
 function addMinutesToIso(iso: string, minutes: number): string {
@@ -4669,33 +4676,32 @@ function TripCard({
               <TapTip content={safestMode === "latest"
                   ? `Seneste avreise som er fremme før fristen ${safeHow}, samme valg som i enkel visning (${safePct} ${formatTime(new Date(safeArrMs).toISOString())}). Overgangsrisiko er regnet med.`
                   : `Tidligst fremme ${safeHow} av forslagene på lista: innen ${formatTime(new Date(safeArrMs).toISOString())}. Overgangsrisiko er regnet med.`}>
-              <button type="button" className="cursor-help">
-              <Badge
-                className="text-[10px] rounded-[3px] bg-foreground hover:bg-foreground text-background uppercase tracking-[0.08em]"
-              >
-                {safestMode === "latest" ? "Senest trygge" : "Tryggest"} · {formatTime(new Date(safeArrMs).toISOString())}
-              </Badge>
+              <button type="button" className="cursor-help text-xs font-semibold text-primary underline decoration-dotted underline-offset-2">
+                {safestMode === "latest" ? "Senest trygge" : "Tryggest"}, fremme {formatTime(new Date(safeArrMs).toISOString())}
               </button>
               </TapTip>
             )}
-            <Badge variant="secondary" className="text-xs">
-              <Clock className="h-3 w-3 mr-1" />
+            {/* Stil «Lesbar» (10.12): vanlig tekst, ingen pillemerker. */}
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              <Clock className="h-3 w-3" aria-hidden />
               {formatDuration(pattern.duration)}
-            </Badge>
-            {/* Overgangssannsynlighet, "Gange" (ren gåtur) eller "Direkte" */}
+            </span>
+            {/* Sjansen for å rekke byttene, «Bare gange» eller «Direkte» */}
             {isWalkOnlyPattern(pattern) ? (
-              <Badge variant="outline" className="text-green-600 border-green-300 text-[10px] gap-1">
-                <Footprints className="h-2.5 w-2.5" />
-                Gange
-              </Badge>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Footprints className="h-3 w-3" aria-hidden />
+                Bare gange
+              </span>
             ) : transferAnalysis.hasTransfers ? (
               transferAnalysis.overallProb >= 0 ? (
-                probabilityBadge(transferAnalysis.overallProb)
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  {transferAnalysis.transfers.length > 1 ? "Byttene" : "Byttet"} {probabilityBadge(transferAnalysis.overallProb)}
+                </span>
               ) : (
-                <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">overgang</Badge>
+                <span className="text-xs text-muted-foreground">bytte</span>
               )
             ) : (
-              <Badge variant="outline" className="text-green-600 border-green-300 text-[10px]">Direkte</Badge>
+              <span className="text-xs text-muted-foreground">Direkte</span>
             )}
             {/* P80 estimate — justert for sannsynligheten for å rekke alle
                 overganger. Er den under 80 %, finnes ikke P80 i «alt går
@@ -4703,13 +4709,8 @@ function TripCard({
                 et falskt trygt tall (se arrivalQuantileLevel). */}
             {estimatedTimes.p80Pending ? (
               <TapTip content={"P80 avhenger av sannsynligheten for å rekke overgangene, så den vises først når overgangsanalysen er ferdig."}>
-              <button type="button" className="cursor-help">
-              <Badge
-                variant="outline"
-                className="text-[9px] text-muted-foreground/50 border-dashed"
-              >
+              <button type="button" className="cursor-help text-xs text-muted-foreground">
                 P80 beregnes…
-              </Badge>
               </button>
               </TapTip>
             ) : estimatedTimes.p80BeyondPlanA ? (
@@ -4718,13 +4719,9 @@ function TripCard({
                   `Mer enn 1 av 5 dager ryker altså en overgang, og da bestemmes ankomsten av hvilken avgang du ` +
                   `får i stedet — ikke av forsinkelsen på selve leggene. Åpne overgangsanalysen for plan B/C/D.`
                 }>
-              <button type="button" className="cursor-help">
-              <Badge
-                variant="outline"
-                className="text-[9px] text-amber-700 dark:text-amber-400 border-amber-400/60 border-dashed"
-              >
-                P80 = mistet overgang
-              </Badge>
+              <button type="button" className="cursor-help inline-flex items-center gap-1 text-xs text-foreground underline decoration-dotted underline-offset-2">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden />
+                P80: mister byttet
               </button>
               </TapTip>
             ) : estimatedTimes.p80 ? (
@@ -4743,14 +4740,9 @@ function TripCard({
                         `Tallet tilsvarer derfor omtrent ${(estimatedTimes.p80Level * 100).toFixed(0)}. persentil av dagene der alt går etter planen.`
                       : `80 % av de historiske turene var innenfor denne forsinkelsen.`
                 }>
-              <button type="button" className="cursor-help">
-              <Badge
-                variant="outline"
-                className="text-[9px] text-muted-foreground border-dashed"
-              >
-                P80 est. {estimatedTimes.p80}
-                {estimatedTimes.p80Unadjusted && <span className="ml-0.5 opacity-60">*</span>}
-              </Badge>
+              <button type="button" className="cursor-help text-xs text-muted-foreground tabular-nums underline decoration-dotted underline-offset-2">
+                P80 {p80Text(estimatedTimes.p80)}
+                {estimatedTimes.p80Unadjusted && <span className="ml-0.5">*</span>}
               </button>
               </TapTip>
             ) : null}
@@ -4853,7 +4845,7 @@ function TripCard({
                       )}
                     </span>
                     {transferInfo.broken ? (
-                      <Badge variant="destructive" className="text-[10px]">rekker ikke</Badge>
+                      <span className="text-xs font-semibold text-destructive">rekker ikke</span>
                     ) : transferInfo.probs.default >= 0 ? (
                       // Tallet ER knappen til overgangsanalysen (Emilie 2.12).
                       <button
@@ -4863,20 +4855,17 @@ function TripCard({
                         aria-label={`Rekker byttet ${Math.round(transferInfo.probs.default * 100)} % av dagene – åpne overgangsanalysen`}
                         onClick={() => setAnalysisOpenIdx(transferIdx ?? null)}
                       >
-                        <span aria-hidden className={cn("size-2 rounded-full",
-                          transferInfo.probs.default > 0.9 ? "bg-emerald-600"
-                            : transferInfo.probs.default > 0.6 ? "bg-amber-500" : "bg-red-600")} />
+                        {/* Varseltrekant som «Knapt bytte», ikke trafikklys (stil «Lesbar», 10.12). */}
+                        {transferInfo.probs.default < KNAPT_BYTTE_BELOW && (
+                          <AlertTriangle aria-hidden className="h-3.5 w-3.5 text-amber-600" />
+                        )}
                         {Math.round(transferInfo.probs.default * 100)} %
                         <BarChart3 className="h-3 w-3 text-muted-foreground" />
                       </button>
                     ) : gapMap ? (
-                      <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
-                        ingen data
-                      </Badge>
+                      <span className="text-xs text-muted-foreground">ingen data</span>
                     ) : (
-                      <Badge variant="outline" className="text-muted-foreground/50 border-dashed text-[9px]">
-                        beregner…
-                      </Badge>
+                      <span className="text-xs text-muted-foreground">beregner…</span>
                     )}
                   </div>
                   {(() => {
@@ -5319,16 +5308,12 @@ function TripCard({
                           </span>
                           {/* Perrong/plattform — vises på på-/avstigning (og alle stopp med kjent perrong) */}
                           {stop.platform && (
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                "text-[9px] px-1 py-0 font-mono flex-shrink-0",
-                                (isFirst || isLast) ? "border-primary/40 text-primary" : "text-muted-foreground",
-                              )}
+                            <span
+                              className="text-[10px] flex-shrink-0 text-muted-foreground whitespace-nowrap"
                               title="Perrong"
                             >
                               Perrong {stop.platform}
-                            </Badge>
+                            </span>
                           )}
                           {/* Timetable time */}
                           {stop.aimedTime && (
@@ -7293,15 +7278,10 @@ export default function TripPlanner() {
                 Slik beregner vi tallene
               </h3>
               <div className="flex items-center gap-2">
+                {/* Vanlig tekst (stil «Lesbar», 10.12) — rødt bare når noe er galt. */}
                 <span className={cn(
-                  "flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border",
-                  duckReady
-                    ? "text-green-600 border-green-300 bg-green-50 dark:bg-green-950/20"
-                    : duckLoading
-                    ? "text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/20"
-                    : !duckIdle
-                    ? "text-red-600 border-red-300 bg-red-50 dark:bg-red-950/20"
-                    : "text-muted-foreground border-border"
+                  "flex items-center gap-1 text-xs",
+                  !duckReady && !duckLoading && !duckIdle ? "text-destructive" : "text-muted-foreground",
                 )}>
                   <Database className="h-3 w-3" />
                   {duckReady
@@ -7376,7 +7356,7 @@ export default function TripPlanner() {
                   overganger, er dagene du <em>mister</em> et bytte regnet med: da tar du
                   plan B, og de dagene teller med plan Bs ankomst. Uten plan B, og når du
                   mister byttet mer enn 1 av 5 dager, finnes ikke tallet; da sier merket
-                  «P80 = mistet overgang» (se overgangsanalysen). «Dra senest» og «Senest
+                  «P80: mister byttet» (se overgangsanalysen). «Dra senest» og «Senest
                   trygge» er det samme valget som i enkel visning: den seneste avgangen som er
                   fremme i tide fire av fem dager, med «Viktig avtale» 19 av 20.
                   Regnet ut fra de rå historiske observasjonene, direkte i nettleseren din.
