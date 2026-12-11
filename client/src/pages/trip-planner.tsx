@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatWeekdayDateNO } from "@/lib/date-utils";
 import { ServiceJourneyDetail } from "@/components/service-journey-detail";
-import { TripRouteMap } from "@/components/trip-route-map";
+import { TripMapPanel } from "@/components/trip-route-map";
 import { MODES_WITH_DELAY_DATA, lineChip } from "@/components/mode-icon";
 import { LegCrowdBadge } from "@/components/crowd-badge";
 import {
@@ -5089,10 +5089,14 @@ function TripCard({
                           </button>
                         )}
                       </div>
-                      {hasWalkGeom && walkOpen && (
-                        <div className="mt-2">
-                          <TripRouteMap pattern={{ ...pattern, legs: [leg] }} />
-                        </div>
+                      {hasWalkGeom && (
+                        <TripMapPanel
+                          walk
+                          open={walkOpen}
+                          onOpenChange={(o) => setWalkMapLeg(o ? legIdx : null)}
+                          pattern={{ ...pattern, legs: [leg] }}
+                          inlineClassName="mt-2"
+                        />
                       )}
                     </TLRow>
                     {isLastLeg && (
@@ -5265,10 +5269,14 @@ function TripCard({
                       </button>
                     )}
                   </div>
-                  {hasWalkGeom && walkOpen && (
-                    <div className="px-3">
-                      <TripRouteMap pattern={{ ...pattern, legs: [leg] }} />
-                    </div>
+                  {hasWalkGeom && (
+                    <TripMapPanel
+                      walk
+                      open={walkOpen}
+                      onOpenChange={(o) => setWalkMapLeg(o ? legIdx : null)}
+                      pattern={{ ...pattern, legs: [leg] }}
+                      inlineClassName="px-3"
+                    />
                   )}
                 </div>
               );
@@ -5547,7 +5555,7 @@ function TripCard({
                 pMakeAll={transferAnalysis.hasTransfers && transferAnalysis.overallProb >= 0 ? transferAnalysis.overallProb : null}
               />
             </div>
-            {showMap && <TripRouteMap pattern={pattern} stats={duckStats} />}
+            <TripMapPanel open={showMap} onOpenChange={setShowMap} pattern={pattern} stats={duckStats} />
           </div>
 
           {/* Overgangsanalyse-dialog for valgt overgang */}

@@ -32,6 +32,40 @@ Forskningsparken: 14:03 «rekker den 4 %» (valgbar), 13:43/13:53 «0 %»
 viser byttet 3 % med den nye teksten. /metode#endringer: «Bussen før, hvis
 din er sen».
 
+## Endringslogg — 2026-12-11 (3): kartet som bunnark på mobil, og «du er her» på gangkartene
+
+Emilie 11.12: «i mobilvisning kan kart fint bli en popup vindu som fyller hele
+bunnen av skjermen, slik at det blir litt større. og posisjonsmarkør for
+gangdistanser er et must!»
+
+- **Bunnark på mobil (< 768 px).** `TripMapPanel` (i
+  `components/trip-route-map.tsx`) står nå bak alle tre «Vis kart»-knappene i
+  `trip-planner.tsx` (gangkartet i enkel og full visning, og rutekartet). På
+  mobil åpnes kartet i et vaul-bunnark som dekker nederste 88 % av skjermen;
+  kartet fyller arket. Lukkes med «Lukk», ved å dra i toppen av arket, eller
+  ved å trykke utenfor. Siden bak er låst mens arket er åpent. Selve kartflaten
+  har `data-vaul-no-drag`, så å dra i kartet flytter kartet og lukker ikke
+  arket. På desktop ligger kartet i kortet som før.
+- **Blå prikk med nøyaktighetsring på gangkartene** (`hooks/use-watch-position.ts`).
+  `watchPosition` starter først når kartet åpnes og stoppes med `clearWatch` når
+  det lukkes (også når arket lukkes ved å dra eller trykke utenfor). Under
+  kartet står en linje som alltid sier noe: «Den blå prikken er deg (±25 m)»,
+  «Henter posisjonen din …», eller hvorfor den mangler (avslått, ikke funnet,
+  tidsavbrudd, nettleseren kan ikke, krever https). Er du utenfor utsnittet,
+  vises «Du er utenfor kartet — vis meg», som zoomer ut til både ruten og deg
+  og forsvinner da. Rutekartet viser ikke posisjon (oppgaven gjaldt gangkartene).
+- `RouteMapCanvas` har fått `fill` (fyll forelderen), `wheelZoom: "always"`
+  (i arket trenger ikke rullehjulet «klikk først»), ekstra kartlag som `children`
+  og `onMap`. Det følger nå størrelsen på kartboksen (ResizeObserver →
+  `invalidateSize`). Linjeanalysens kart bruker standardverdiene og er uendret.
+
+Klikktestet med ekte klikk i 375 px og 1280 px (Lagunen → Åsane, gange
+Danmarks plass → Krohnsminde): arket åpnes, kartet panoreres ved å dra i det,
+og arket lukkes med alle tre veiene. Watch/clear ble talt: én start og én stopp
+per åpning. Posisjonen ble stubbet i testen: tillatt, avslått (kode 1) og ikke
+funnet (kode 2). Ingen konsollfeil. Ikke testet på en ekte telefon med ekte
+GPS.
+
 ## Endringslogg — 2026-12-11: «Vanlig dag» krever 80 %, ikke 77,5 %
 
 `ON_TIME_TARGET.normal` 0,775 → 0,8, og grensen for «fire av fem dager» i

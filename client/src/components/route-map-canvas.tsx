@@ -11,9 +11,10 @@
 // lese likt.
 // ---------------------------------------------------------------------------
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { MapContainer, TileLayer, Polyline, CircleMarker, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import type { Map as LeafletMap } from "leaflet";
 import { cn } from "@/lib/utils";
 import type { LatLng } from "@/lib/decode-polyline";
 
@@ -108,6 +109,33 @@ function ScrollZoomActivator({ onChange }: { onChange: (active: boolean) => void
   return null;
 }
 
+/**
+ * Holder Leaflet i takt med størrelsen på kartboksen. I bunnarket på mobil
+ * får kartet høyden sin fra arket (flex), og arket glir inn med en animasjon;
+ * uten dette kunne kartet tegne fliser for en tidligere, mindre størrelse.
+ */
+function InvalidateOnResize() {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
+/** Gir kalleren Leaflet-kartet (f.eks. for «Vis meg på kartet»). */
+function MapHandle({ onMap }: { onMap: (map: LeafletMap | null) => void }) {
+  const map = useMap();
+  useEffect(() => {
+    onMap(map);
+    return () => onMap(null);
+  }, [map, onMap]);
+  return null;
+}
+
 export function RouteMapCanvas({
   segments,
   stops,
@@ -117,6 +145,10 @@ export function RouteMapCanvas({
   height = 320,
   footer,
   emptyMessage = "Ingen kartgeometri tilgjengelig.",
+  fill = false,
+  wheelZoom = "click",
+  children,
+  onMap,
 }: {
   segments: Segment[];
   stops: StopDot[];
@@ -127,6 +159,14 @@ export function RouteMapCanvas({
   height?: number;
   footer?: ReactNode;
   emptyMessage?: string;
+  /** Fyll høyden til forelderen (bunnarket på mobil) i stedet for `height`. */
+  fill?: boolean;
+  /** «click»: rullehjulet zoomer først etter klikk (kart midt i en side som
+   *  scroller). «always»: alltid (kartet ligger i et eget ark). */
+  wheelZoom?: "click" | "always";
+  /** Ekstra kartlag, f.eks. brukerens posisjon. */
+  children?: ReactNode;
+  onMap?: (map: LeafletMap | null) => void;
 }) {
   const [scrollZoomOn, setScrollZoomOn] = useState(false);
 
@@ -139,18 +179,25 @@ export function RouteMapCanvas({
   }
 
   return (
-    <div className="mt-2 rounded-lg overflow-hidden border border-border relative">
+    <div
+      className={cn(
+        "rounded-lg overflow-hidden border border-border relative",
+        fill ? "flex h-full min-h-0 flex-col" : "mt-2",
+      )}
+    >
       <MapContainer
         bounds={bounds}
         boundsOptions={{ padding: [24, 24] }}
         // Hjul-zoom starter av og skrus på ved klikk (se ScrollZoomActivator).
-        scrollWheelZoom={false}
+        scrollWheelZoom={wheelZoom === "always"}
         touchZoom={true}
         doubleClickZoom={true}
-        style={{ height, width: "100%" }}
-        className="z-0"
+        style={fill ? { width: "100%" } : { height, width: "100%" }}
+        className={cn("z-0", fill && "min-h-0 flex-1")}
       >
-        <ScrollZoomActivator onChange={setScrollZoomOn} />
+        {wheelZoom === "click" && <ScrollZoomActivator onChange={setScrollZoomOn} />}
+        <InvalidateOnResize />
+        {onMap && <MapHandle onMap={onMap} />}
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-bidragsytere'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -207,10 +254,11 @@ export function RouteMapCanvas({
             <Tooltip>Mål (ikke forsinkelsesfarge)</Tooltip>
           </CircleMarker>
         )}
+        {children}
       </MapContainer>
       {/* Hint om hjul-zoom. Vises til man har klikket i kartet; da er
           rullehjulet aktivt og hintet byttes ut med en bekreftelse. */}
-      <div
+      {wheelZoom === "click" && <div
         className={cn(
           "pointer-events-none absolute top-2 right-2 z-[400] rounded px-2 py-1 text-[10px] shadow-sm transition-opacity",
           scrollZoomOn
@@ -219,7 +267,7 @@ export function RouteMapCanvas({
         )}
       >
         {scrollZoomOn ? "Rullehjul zoomer" : "Klikk i kartet for å zoome med rullehjul"}
-      </div>
+      </div>}
       {footer}
     </div>
   );
