@@ -5,6 +5,33 @@
 
 **Sist oppdatert**: 2026-12-11
 
+## Endringslogg — 2026-12-11 (2): «Bytt avgang» viser sjansen for bussen før
+
+Emilie (linje 23 på Tåsen): «om 23 er veldig sen, kan det hende man rekker
+bussen før». I `LegAlternatives` får de tre nærmeste avgangene som går før du
+er der etter rutetiden (`ALT_EARLIER_CHANCES`) «rekker den N %», og de kan
+velges når N > 0. Tallet er samme dag-for-dag-gap som byttesjansen
+(`computeTransferGap` med forrige legg + kandidatens `serviceJourneyId`,
+`shrunkProb`), med kravet gangtid (eller løping med «Løp hvis du må») + 10 sek
+(`transferNeedMin(walk, SPRINT_MARGIN_MIN, runRatio)`). Ingen sanntid.
+
+Velger du en slik avgang, var byttet før flagget som brutt («rekker ikke»,
+0 %). Nå regnes det som et vanlig, usikkert bytte når paret har målte dager,
+og raden sier «går før du er der etter rutetiden – rekker den hvis den er
+sen». Uten målte dager er det fortsatt brutt.
+
+Grunnlag (målt 11.12, W46–W50, hverdager, 28,1 mill. par etter hverandre på
+2 012 linjer): korrelasjon i forsinkelse 0,39–0,51 avhengig av intervall. Med
+8–12 min intervall har bussen før ennå ikke gått 4 min etter rutetiden 31 % av
+dagene, 61 % når din buss er ≥ 5 min sen, 73 % når den er ≥ 10 min sen.
+Tåsen (5 → 23, 14:05/14:15): 8 av 47 hverdager siden 5.10.
+
+Testet med ekte klikk: Kringsjå → Ullevål sykehus 14.12, linje 17 ved
+Forskningsparken: 14:03 «rekker den 4 %» (valgbar), 13:43/13:53 «0 %»
+(ikke valgbar), eldre «rekker ikke etter rutetiden». Valgt 14:03 → kortet
+viser byttet 3 % med den nye teksten. /metode#endringer: «Bussen før, hvis
+din er sen».
+
 ## Endringslogg — 2026-12-11: «Vanlig dag» krever 80 %, ikke 77,5 %
 
 `ON_TIME_TARGET.normal` 0,775 → 0,8, og grensen for «fire av fem dager» i

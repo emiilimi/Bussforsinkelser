@@ -1407,6 +1407,19 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
           bytte» i Innstillinger: 0 min (standard) tar dem med, 2 min eller mer slår dem av.</>,
       },
       {
+        title: "Bussen før, hvis din er sen",
+        what: <p>Under «Bytt avgang» viser vi også de nærmeste avgangene som går før du er der etter
+          rutetiden, med hvor ofte du likevel rakk dem: dagene den avgangen var så sen at den ikke
+          hadde gått da du kom (gangtiden, eller løping med «Løp hvis du må», pluss 10 sek). Velger
+          du en av dem, regnes byttet som usikkert, ikke umulig.</p>,
+        assumption: <>at de siste ukene sier noe om i dag; tallet bruker ikke sanntid.</>,
+        certainty: "partly",
+        basis: <>målt 11. desember 2026 på 28 mill. par av busser etter hverandre: forsinkelsene henger
+          sammen (korrelasjon rundt 0,5), så når din buss er sen, er ofte bussen før det også. Med
+          10 min mellom avgangene hadde bussen før ennå ikke gått 4 min etter sin rutetid 31 % av
+          dagene, og 73 % når din buss var minst 10 min sen.</>,
+      },
+      {
         title: "Ringlinjer",
         what: <p>Noen linjer passerer samme plattform to ganger på samme tur (T-bane 4 og 5 i Oslo).
           Vi bruker den passeringen Entur sitt reiseforslag peker på, som normalt er den første.

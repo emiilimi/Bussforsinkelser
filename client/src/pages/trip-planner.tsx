@@ -2352,14 +2352,29 @@ type AltDepartureRaw = {
   serviceJourneyId: string | null;
 };
 
+/** Hvor mange avganger FØR den første rutetiden rekker vi regner sjanse for.
+ *  Lenger tilbake er sjansen i praksis null (målt 11.12: forrige buss har
+ *  ikke gått ennå 4 min etter rutetiden 31 % av dagene, 8 min etter 11 %). */
+const ALT_EARLIER_CHANCES = 3;
+
 function LegAlternatives({
   pattern,
   legIdx,
   onSelect,
+  statsWindow,
+  duckReady,
+  duckQuery,
+  walkSpeedKmh,
+  sprintSpeedKmh,
 }: {
   pattern: TripPattern;
   legIdx: number;
   onSelect: (newStartIso: string, sjId: string | null) => void;
+  statsWindow: ResolvedStatsWindow;
+  duckReady: boolean;
+  duckQuery: DuckQueryFn;
+  walkSpeedKmh: number;
+  sprintSpeedKmh: number;
 }) {
   const leg = pattern.legs[legIdx];
   const quayId = leg.fromPlace.quay?.id ?? null;
@@ -2395,6 +2410,9 @@ function LegAlternatives({
     const prevIdx = pos > 0 ? transitIdxs[pos - 1] : null;
     const nextIdx = pos >= 0 && pos < transitIdxs.length - 1 ? transitIdxs[pos + 1] : null;
     return {
+      /** Byttet inn til dette legget (indeks i buildTransferSpecsForPattern), eller -1. */
+      transferIdx: pos - 1,
+      walkMinBefore: prevIdx != null ? walkSecBetween(prevIdx, legIdx) / 60 : 0,
       // Tidligste mulige avgang: forrige buss' ankomst + gangtid
       earliestStartMs:
         prevIdx != null
@@ -2447,6 +2465,54 @@ function LegAlternatives({
     return out.slice(Math.max(0, anchor - 5), Math.min(out.length, anchor + 6));
   }, [data, lineRef, leg, constraints]);
 
+  // Sjansen for å rekke en avgang som går FØR du er der etter rutetiden
+  // (Emilie 11.12): er den sen nok, rekker du den likevel. Samme dag-for-dag-
+  // gap som overgangsprosenten (forrige legg sin faktiske ankomst mot denne
+  // avgangens faktiske avgang), med gangtiden — eller løping med «Løp hvis du
+  // må» — pluss 10 sek. Målt 11.12: forsinkelsen til to busser etter hverandre
+  // henger sammen (korrelasjon ~0,5), så når din buss er sen, er ofte den før
+  // det også.
+  const chanceSpecs = useMemo(() => {
+    if (constraints.transferIdx < 0) return [] as Array<{ key: string; spec: TransferSpec }>;
+    const base = buildTransferSpecsForPattern(pattern, statsWindow)[constraints.transferIdx];
+    if (!base) return [];
+    const early = candidates.filter((c) => c.tooEarly && !c.isCurrent).slice(-ALT_EARLIER_CHANCES);
+    return early.map((c) => {
+      const [hh, mm] = formatTime(c.aimedTime!).split(":").map(Number);
+      const key = c.serviceJourneyId ?? c.aimedTime!;
+      return {
+        key,
+        spec: {
+          ...base,
+          key: `alt-${key}`,
+          depSjId: c.serviceJourneyId,
+          depAimedMin: Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : null,
+        } as TransferSpec,
+      };
+    });
+  }, [candidates, pattern, statsWindow, constraints.transferIdx]);
+  const runRatio = sprintSpeedKmh > 0 ? walkSpeedKmh / sprintSpeedKmh : 1;
+  const chanceNeed = transferNeedMin(constraints.walkMinBefore, SPRINT_MARGIN_MIN, runRatio);
+  const { data: chances, isFetching: chancesLoading } = useQuery({
+    queryKey: ["alt-chance", duckReady, chanceNeed, ...chanceSpecs.map((c) => `${c.spec.arrSjId}>${c.spec.depSjId}@${c.spec.depAimedMin}`), statsWindowKey(statsWindow)],
+    enabled: chanceSpecs.length > 0,
+    queryFn: async () => {
+      const out = new Map<string, number>();
+      for (const { key, spec } of chanceSpecs) {
+        try {
+          const r = await computeTransferGap(spec, duckReady ? duckQuery : NO_DUCK);
+          out.set(key, shrunkProb(r.actual.gaps, r.pool.gaps, chanceNeed));
+        } catch {
+          out.set(key, -1);
+        }
+      }
+      return out;
+    },
+  });
+  const chanceOf = (key: string): number | null | undefined =>
+    !chanceSpecs.some((c) => c.key === key) ? undefined
+      : chances?.has(key) ? chances.get(key)! : chancesLoading ? null : undefined;
+
   if (!quayId || !lineRef) return null;
 
   return (
@@ -2459,16 +2525,21 @@ function LegAlternatives({
       {!isLoading && !isError && candidates.length === 0 && (
         <p className="text-xs text-muted-foreground">Fant ingen andre avganger i tidsvinduet (±1,5–3,5 t).</p>
       )}
-      {candidates.map((c) => (
+      {candidates.map((c) => {
+        const key = c.serviceJourneyId ?? c.aimedTime!;
+        // undefined = ikke regnet (for langt tilbake), null = regner, -1 = ingen data
+        const chance = c.tooEarly && !c.isCurrent ? chanceOf(key) : undefined;
+        const reachable = !c.tooEarly || (chance != null && chance > 0);
+        return (
         <button
-          key={c.serviceJourneyId ?? c.aimedTime!}
-          disabled={c.isCurrent || c.tooEarly}
+          key={key}
+          disabled={c.isCurrent || !reachable}
           onClick={() => onSelect(new Date(c.timeMs).toISOString(), c.serviceJourneyId)}
           className={cn(
             "w-full flex items-center gap-2 text-xs rounded px-2 py-1 text-left transition-colors",
             c.isCurrent
               ? "bg-primary/10 font-medium cursor-default"
-              : c.tooEarly
+              : !reachable
                 ? "opacity-40 cursor-not-allowed"
                 : "hover:bg-muted cursor-pointer",
           )}
@@ -2482,7 +2553,20 @@ function LegAlternatives({
             <Badge variant="outline" className="text-[9px] border-primary/40 text-primary">valgt</Badge>
           )}
           {c.tooEarly && !c.isCurrent && (
-            <span className="text-[9px] text-muted-foreground italic">rekker ikke fra forrige buss</span>
+            chance === null ? (
+              <span className="text-[10px] text-muted-foreground inline-flex items-center gap-1">
+                <Loader2 className="h-2.5 w-2.5 animate-spin" /> regner …
+              </span>
+            ) : chance != null && chance >= 0 ? (
+              <span
+                className="text-[10px] text-muted-foreground tabular-nums"
+                title="Går før du er der etter rutetiden. Andelen av dagene den likevel ikke hadde gått da du kom (gange + 10 sek)."
+              >
+                rekker den {Math.round(chance * 100)} %
+              </span>
+            ) : (
+              <span className="text-[9px] text-muted-foreground italic">rekker ikke etter rutetiden</span>
+            )
           )}
           {c.missesNext && !c.tooEarly && !c.isCurrent && (
             <span className="text-[9px] text-red-500 flex items-center gap-0.5">
@@ -2491,10 +2575,13 @@ function LegAlternatives({
             </span>
           )}
         </button>
-      ))}
+        );
+      })}
       <p className="text-[9px] text-muted-foreground/60 italic">
         Ankomsttid antas lik kjøretid som opprinnelig avgang. Bytte av midtre legg kan
-        bryte overganger — dette flagges i rødt.
+        bryte overganger — dette flagges i rødt. «Rekker den N %»: avgangen går før du er
+        der etter rutetiden, men var så sen at du rakk den så mange av dagene
+        ({runRatio < 1 ? "løping" : "gange"} + 10 sek).
       </p>
     </div>
   );
@@ -3914,7 +4001,13 @@ function TripCard({
 
       // Umulig overgang (gap mindre enn ren gangtid) — flagges eksplisitt i
       // stedet for å skjules, slik at manuelt byttede avganger vises som brutte.
-      if (totalGap < (running ? sprintWalkTime : walkTime)) {
+      // Unntak (11.12): har vi målte dager for akkurat dette paret, regnes det
+      // som et vanlig bytte — en avgang du valgte fordi den ofte er sen nok
+      // («rekker den N %» i Bytt avgang) er ikke brutt, bare usikker.
+      const measuredFirst = transferSpecs[t] ? gapMap?.get(transferSpecs[t].key) : undefined;
+      const hasHistoryForPair = !!measuredFirst && measuredFirst.actual.gaps.length + measuredFirst.pool.gaps.length > 0;
+      const timetableImpossible = totalGap < (running ? sprintWalkTime : walkTime);
+      if (timetableImpossible && !hasHistoryForPair) {
         transfers.push({
           buffer: totalGap,
           marginMin: marginNeed,
@@ -4836,7 +4929,12 @@ function TripCard({
                   <div className="flex items-center gap-2 flex-wrap">
                     {!simple && <ArrowDown className="h-3 w-3 text-muted-foreground" />}
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      {simple ? "Bytte" : "Overgang"}: {transferInfo.buffer.toFixed(0)} min
+                      {simple ? "Bytte" : "Overgang"}:{" "}
+                      {/* Valgt en avgang som går før du er der etter rutetiden
+                          («rekker den N %» i Bytt avgang, 11.12). */}
+                      {!transferInfo.broken && transferInfo.buffer < transferInfo.walkTime
+                        ? "går før du er der etter rutetiden – rekker den hvis den er sen"
+                        : `${transferInfo.buffer.toFixed(0)} min`}
                       {transferInfo.walkTime > 0 && ` (${transferInfo.walkTime.toFixed(1)} min gange)`}
                       {!simple && transferInfo.fromLine && transferInfo.toLine && (
                         <> · linje {transferInfo.fromLine} &rarr; {transferInfo.toLine}</>
@@ -5102,6 +5200,11 @@ function TripCard({
                           onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId));
                           setAltOpenLeg(null);
                         }}
+                        statsWindow={statsWindow}
+                        duckReady={duckReady}
+                        duckQuery={duckQuery}
+                        walkSpeedKmh={walkSpeedKmh}
+                        sprintSpeedKmh={sprintSpeedKmh}
                       />
                     )}
                   </TLRow>
@@ -5401,6 +5504,11 @@ function TripCard({
                         onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId));
                         setAltOpenLeg(null);
                       }}
+                      statsWindow={statsWindow}
+                      duckReady={duckReady}
+                      duckQuery={duckQuery}
+                      walkSpeedKmh={walkSpeedKmh}
+                      sprintSpeedKmh={sprintSpeedKmh}
                     />
                   )}
                 </div>
