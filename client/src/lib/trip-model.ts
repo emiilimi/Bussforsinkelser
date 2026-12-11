@@ -318,7 +318,10 @@ export type CertaintyLevel = "normal" | "high";
  * forslag uten data). Den var smartere ved hyppige avganger, men vanskelig å
  * forklare og innstilt på de samme 200 testreisene den ble vurdert på.
  */
-export const ON_TIME_TARGET: Record<CertaintyLevel, number> = { normal: 0.775, high: 0.95 };
+// «Vanlig dag» var 0,775 (fire av fem avrundet) til 11.12; Emilie ville ha
+// 80 % rett ut. Målt på løfteloggen (201 reise-dager 1.–8.12): 6 valg endret
+// seg, i snitt 6 min tidligere avreise, i tide 93,0 % mot 92,5 % (STATUS.md 2026-12-11).
+export const ON_TIME_TARGET: Record<CertaintyLevel, number> = { normal: 0.8, high: 0.95 };
 
 /**
  * Tekstrådet: finnes det en avgang høyst så mange minutter før den anbefalte
@@ -339,7 +342,7 @@ export function median(xs: number[]): number {
 export function frequencyWords(p: number): string {
   if (p >= 0.95) return "nesten alltid";
   if (p >= 0.875) return "ni av ti dager";
-  if (p >= 0.775) return "fire av fem dager";
+  if (p >= 0.8) return "fire av fem dager"; // = ON_TIME_TARGET.normal
   if (p >= 0.7) return "tre av fire dager";
   if (p >= 0.58) return "to av tre dager";
   // Under halvparten: før 2026-11-26 var «annenhver dag» bunnen, så en buss

@@ -7111,8 +7111,7 @@ export default function TripPlanner() {
             </div>
             {arrivalDeadline != null && safeVerdict && (() => {
               const t = (ms: number) => formatTime(new Date(ms).toISOString());
-              // Samme ord og grenser som frequencyWords()/ON_TIME_TARGET: «minst»
-              // ville sagt 80 %, men grensen er 77,5 % (avrundes til fire av fem).
+              // Samme ord og grenser som frequencyWords()/ON_TIME_TARGET (80 % og 95 %).
               const how = certainty === "high" ? "nesten alltid" : "fire av fem dager";
               const pct = (p: number) => `${Math.round(p * 100)} %`;
               if (safeVerdict.kind === "latest") {

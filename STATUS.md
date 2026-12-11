@@ -3,7 +3,34 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-10
+**Sist oppdatert**: 2026-12-11
+
+## Endringslogg — 2026-12-11: «Vanlig dag» krever 80 %, ikke 77,5 %
+
+`ON_TIME_TARGET.normal` 0,775 → 0,8, og grensen for «fire av fem dager» i
+`frequencyWords()` følger med (Emilie: «try 80 %, and measure»). 0,775 var
+«fire av fem» avrundet, så appen kunne anbefale en avgang med 79 % og kalle den
+fire av fem dager.
+
+**Målt på løfteloggen** (`data/promises/checked.jsonl`, 201 reise-dager
+«Vanlig dag» 1.–8.12, alle forslagene appen vurderte, spilt av mot faktiske
+forsinkelser). Valgregelen kjørt på de samme forslagene med ulike grenser:
+
+| grense | i tide | for sent |
+|---|---|---|
+| 70 % | 90,5 % | 19 |
+| 75 % | 92,5 % | 15 |
+| **77,5 % (før)** | **92,5 %** | **15** |
+| **80 % (nå)** | **93,0 %** | **14** |
+| 85 % | 93,5 % | 13 |
+
+Valget endret seg på 6 av 201 reiser: i snitt 6 min tidligere avreise (3–10
+min), og én av dem (Oslo, linje 54, 3.12) ble for sen med 77,5 % og i tide med
+80 %. Alle 22 forslag med 77,5–80 % var i tide 91 % av dagene, så båndet er
+lite og appen er heller for forsiktig der — forskjellen er liten begge veier.
+Forbehold: få dager, og 43 av de loggede valgene kom fra eldre appversjoner
+(sammenligningen bruker derfor samme forslag for begge grensene, ikke de
+loggede valgene). Skript: scratchpad `cutoff/cutoff.py` (ikke sjekket inn).
 
 ## Endringslogg — 2026-12-10 (3): full visning i stil «Lesbar» — merkene blir tekst
 
