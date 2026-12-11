@@ -248,6 +248,11 @@ function requiredMarginMin(legA: TripLeg, legB: TripLeg, walkMin: number): numbe
   return walkMin <= 0 && legA.mode === "metro" && legB.mode === "metro" ? 0 : TRANSFER_MARGIN_MIN;
 }
 
+/** Gangfart-glideren bak infoikonet i Filtre (Emilie 11.12: «for reisende med
+ *  sykkel eller superkrefter»). Ikke 0: Entur kan ikke regne gange i 0 m/s. */
+const WALK_SPEED_MIN = 1;
+const WALK_SPEED_MAX = 30;
+
 /** Valgene for gangfart i Filtre (km/t → navn). 5 km/t er vanlig gange. */
 const WALK_SPEED_NAMES: Record<number, string> = { 3: "Sakte", 4: "Rolig", 5: "Vanlig", 6: "Rask", 7: "Svært rask" };
 
@@ -5665,7 +5670,7 @@ export default function TripPlanner() {
       window.removeEventListener("focus", returning);
     };
   }, []);
-  const [walkSpeedKmh, setWalkSpeedState] = useState(() => readNumPref("sentur_gangfart", 5, 2, 8));
+  const [walkSpeedKmh, setWalkSpeedState] = useState(() => readNumPref("sentur_gangfart", 5, WALK_SPEED_MIN, WALK_SPEED_MAX));
   const setWalkSpeedKmh = (v: number) => { setWalkSpeedState(v); writePref("sentur_gangfart", String(v)); };
   // Fast 1 min (2026-11-30): «Ekstra tid ved bytte» som innstilling ble
   // fjernet (forvirrende). Brukes bare i overgangsanalysen, der de faktiske
@@ -6805,7 +6810,40 @@ export default function TripPlanner() {
                   {/* Gangfart tilbake i Filtre (Emilie 9.12) — den endrer hvilke
                       reiser Entur gir, som de andre filtrene. Huskes fortsatt. */}
                   <div>
-                    <Label className="text-xs text-muted-foreground">Gangfart</Label>
+                    <Label className="text-xs text-muted-foreground flex items-center gap-1">
+                      Gangfart
+                      {/* Fri fart bak infoikonet: sykkel, løping, superkrefter. */}
+                      <TapTip
+                        align="start"
+                        className="w-72 max-w-[calc(100vw-2rem)]"
+                        content={
+                          <div className="space-y-2">
+                            <p className="text-[13px] font-semibold">
+                              Egen fart: {String(walkSpeedKmh).replace(".", ",")} km/t
+                            </p>
+                            <Slider
+                              value={[walkSpeedKmh]}
+                              onValueChange={(v) => setWalkSpeedKmh(v[0])}
+                              min={WALK_SPEED_MIN}
+                              max={WALK_SPEED_MAX}
+                              step={0.5}
+                              aria-label="Egen fart i km/t"
+                            />
+                            <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+                              <span>{WALK_SPEED_MIN} km/t</span><span>{WALK_SPEED_MAX} km/t</span>
+                            </div>
+                            <p className="text-[12px] text-muted-foreground">
+                              For deg med sykkel eller superkrefter. Gjelder gangen til, fra og
+                              mellom holdeplassene, fra neste søk.
+                            </p>
+                          </div>
+                        }
+                      >
+                        <button type="button" aria-label="Egen fart" className="text-muted-foreground hover:text-foreground">
+                          <Info className="h-3.5 w-3.5" />
+                        </button>
+                      </TapTip>
+                    </Label>
                     <Select value={String(walkSpeedKmh)} onValueChange={(v) => setWalkSpeedKmh(Number(v))}>
                       <SelectTrigger className="h-9 text-sm" aria-label="Gangfart">
                         <SelectValue />

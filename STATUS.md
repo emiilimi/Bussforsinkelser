@@ -36,6 +36,9 @@ Emilie 9.12: spurtfarten ble en avkrysning, og gangfarten skulle tilbake i filtr
 - **Gangfart** står i Filtre igjen (nedtrekk: Sakte 3 / Rolig 4 / Vanlig 5 /
   Rask 6 / Svært rask 7 km/t, og en tidligere lagret verdi som 4,8 vises som
   den er). Huskes fortsatt i `sentur_gangfart`, og står bare ett sted.
+  Bak infoikonet ved «Gangfart» ligger en glider for egen fart, 1–30 km/t
+  (Emilie 11.12: «for reisende med sykkel eller superkrefter»; ikke 0, Entur
+  kan ikke regne gange i 0 m/s). Testet: 20 km/t lagres, og søket virker.
 - Testet med ekte klikk på 375 px og desktop: Åsane → Straume, 3 → 450 kl.
   08:03 gir 15 % uten løping og 20 % med (spurt-raden 19 %/18 %).
   Lagunen → Bergen busstasjon, 26 → Bybanen 2, går fra 4 til 5 av 10.
