@@ -1290,20 +1290,27 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
             forventede tider pleier å bomme. Hvor mye de bommer, avhenger av transportmiddelet, av om
             Entur allerede sier at avgangen er sen, og av hvor lenge det er til avgang: ti minutter
             før er de sikrere enn en time før.</p>
-          <p>Avgangens egen forsinkelse fra andre dager legger vi ikke oppå Enturs tid. Den vet ikke
-            hva som skjer i dag, og det ville telt forsinkelsen to ganger. Uten sanntid bruker vi
-            historikken, regnet fra rutetiden.</p>
+          <p>Avgangens egen forsinkelse fra andre dager legger vi ikke oppå Enturs tid. Det ville
+            telt forsinkelsen to ganger. Men for en buss Entur viser i rute eller under 2 min sen,
+            ser vi på hvor sen akkurat den avgangen pleier å være. «I rute» en halvtime før fanger
+            ikke opp at en buss pleier å bli sen underveis: en avgang som vanligvis er 6 min sen,
+            kommer som oftest omtrent 6 min sent selv om skjermen sier «i rute». Da regner vi med
+            det. En avgang som pleier å være presis, får tilsvarende mindre slingringsmonn enn før.
+            Uten sanntid bruker vi historikken, regnet fra rutetiden.</p>
           <p>For et bytte bruker vi likevel de dagene vi har målt akkurat det byttet, flyttet til
             dagens tider. De viser om de to avgangene pleier å være sene samtidig, for eksempel to
             T-baner som går etter hverandre på samme spor. Det vet ikke Enturs tider.</p>
         </>,
-        assumption: <>at bommen vi målte, er typisk også andre dager.</>,
+        assumption: <>at bommen vi målte, er typisk også andre dager. Dagene varierer mye.</>,
         certainty: "partly",
         basis: <>målt på 60 plattformer i Oslo, Bergen, Trondheim, Stavanger og Kristiansand, seks
           dager (24.–30. november 2026), 35 000 prognoser. T-banen traff innen 1 min 78 % av
           gangene. En buss Entur sa var i rute, gikk mer enn 1 min før den forventede tiden 2 % av
           gangene; en buss som alt var minst 2 min sen, 22 %. Tog og båt er ikke målt og regnes
-          som buss.</>,
+          som buss. Avgangens vanlige forsinkelse (fra 12. desember 2026): tilpasset på halvparten av
+          dagene og testet på resten. For busser i rute som pleier å være minst 5 min sene, holdt
+          tiden vi sier fire av fem ganger skal holde, 50–99 % av gangene mot 22–37 % før; for
+          presise busser 75–85 % mot 89–96 % før.</>,
       },
       {
         title: "Reiser med bytte",
@@ -1411,8 +1418,11 @@ const CHANGE_GROUPS: { title: string; items: Change[] }[] = [
         what: <p>Under «Bytt avgang» viser vi også de nærmeste avgangene som går før du er der etter
           rutetiden, med hvor ofte du likevel rakk dem: dagene den avgangen var så sen at den ikke
           hadde gått da du kom (gangtiden, eller løping med «Løp hvis du må», pluss 10 sek). Velger
-          du en av dem, regnes byttet som usikkert, ikke umulig.</p>,
-        assumption: <>at de siste ukene sier noe om i dag; tallet bruker ikke sanntid.</>,
+          du en av dem, regnes byttet som usikkert, ikke umulig. Har avgangen sanntid, regner vi
+          fra tiden på skjermen, slik som i reiseforslaget (fra 12. desember 2026): står den 11 min
+          sen nå, er sjansen høy selv om den pleier å gå presist.</p>,
+        assumption: <>at de siste ukene sier noe om i dag, eller at skjermtiden bommer som den
+          pleier.</>,
         certainty: "partly",
         basis: <>målt 11. desember 2026 på 28 mill. par av busser etter hverandre: forsinkelsene henger
           sammen (korrelasjon rundt 0,5), så når din buss er sen, er ofte bussen før det også. Med

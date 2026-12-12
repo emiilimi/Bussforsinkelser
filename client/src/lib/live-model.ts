@@ -11,8 +11,11 @@
 //   - Legg UTEN sanntid: historisk fordeling, forankret i rutetiden
 //     (= expected − (expected − aimed); uten sanntid er de like).
 //   - Legg MED sanntid: Enturs prognose + prognosefeilen for så lang tid før
-//     (PROGNOSIS_ERROR). Historikken for avgangen brukes ikke — den vet ikke
-//     hva som skjer i dag.
+//     (PROGNOSIS_ERROR). Fra 2026-12-12 for buss også delt på hvor sen
+//     avgangen VANLIGVIS er (PROGNOSIS_ERROR_GIVEN_USUAL): «i rute» langt fram
+//     fanger ikke opp at en avgang pleier å være sen. Påstigningsmarginen
+//     (boardingBufferMin) bruker fortsatt bare PROGNOSIS_ERROR — der er det
+//     verre å stole på at bussen pleier å være sen.
 //
 // Alle fordelinger her er minutter RELATIVT TIL legets expected-tid, slik at
 // resten av modellen (slack = expected B − expected A) kan stå uendret.
@@ -67,6 +70,45 @@ export const PROGNOSIS_ERROR: ReadonlyArray<{
 export function prognosisGroup(mode: string | null | undefined): PrognosisGroup {
   return mode === "metro" || mode === "tram" ? mode : "bus";
 }
+
+/**
+ * Faktisk − prognose (min) for en BUSS skjermen viser i rute eller litt sen
+ * (prognosert < 2 min), delt på hvor mye senere avgangen VANLIGVIS er enn
+ * prognosen: over = vanlig forsinkelse (median, målt mot rutetid) − prognosert
+ * forsinkelse. 20 kvantiler som PROGNOSIS_ERROR.
+ *
+ * Hvorfor (Emilie 11.12): «i rute» 20 min før betyr lite for en avgang som
+ * pleier å være 6 min sen — den kommer som vanlig ~6 min sent. Dagens tabell
+ * ga samme margin til alle, så P80 holdt for 2–4 av 10 slike avganger og
+ * 9 av 10 presise. Testet på dagene vi ikke tilpasset på (begge halvdeler):
+ * P80 holder 50–99 % i gruppene mot 22–96 % i dag, bedre tap (pinball) i
+ * alle gruppene, og «går før»-halen holder seg (P5 2–17 %). Dagene varierer
+ * mye: på de verste dagene holder P80 for presise avganger 75 % (i dag 89–92 %).
+ *
+ * Målt på de samme prognosene som PROGNOSIS_ERROR (24.–30.11, 35 000 med
+ * sanntid og ≥ 5 målte dager for avgangen), mot avgangens egen median ved
+ * stoppet (samme dagtype, opptil 20 dager før). Bygget og testet av
+ * pipeline/triplab/prognosis_given_usual.py (STATUS.md 2026-12-12). Over
+ * 3 min: alle horisonter i én bøtte; over 5 min: også begge prognosebøttene
+ * (få avganger).
+ * Busser som alt vises ≥ 2 min sene bruker PROGNOSIS_ERROR: der ga dette ikke
+ * noe bedre (prognosen vet da at bussen er sen).
+ */
+export const PROGNOSIS_ERROR_GIVEN_USUAL: ReadonlyArray<{
+  minPred: number; maxPred: number; minOver: number; maxOver: number; maxMin: number; n: number; q: readonly number[];
+}> = [
+  { minPred: -Infinity, maxPred: 0.5, minOver: -Infinity, maxOver: 1, maxMin: 14, n: 933, q: [-0.9, -0.4, -0.2, -0.1, 0.0, 0.0, 0.1, 0.2, 0.2, 0.3, 0.3, 0.4, 0.5, 0.7, 0.8, 1.0, 1.3, 1.7, 2.4, 4.6] },
+  { minPred: -Infinity, maxPred: 0.5, minOver: -Infinity, maxOver: 1, maxMin: 60, n: 2652, q: [-1.2, -0.6, -0.3, -0.1, 0.0, 0.1, 0.2, 0.2, 0.3, 0.4, 0.5, 0.7, 0.8, 1.0, 1.2, 1.5, 1.8, 2.3, 3.5, 8.2] },
+  { minPred: -Infinity, maxPred: 0.5, minOver: 1, maxOver: 3, maxMin: 14, n: 821, q: [-0.4, -0.1, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.1, 1.4, 1.5, 1.6, 1.8, 1.9, 2.0, 2.2, 2.5, 2.9, 3.6, 6.4] },
+  { minPred: -Infinity, maxPred: 0.5, minOver: 1, maxOver: 3, maxMin: 60, n: 2274, q: [-0.3, 0.1, 0.3, 0.6, 0.7, 0.9, 1.1, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.5, 2.9, 3.2, 3.7, 4.4, 5.4, 9.0] },
+  { minPred: -Infinity, maxPred: 0.5, minOver: 3, maxOver: 5, maxMin: 60, n: 1126, q: [0.1, 1.2, 1.5, 1.9, 2.1, 2.4, 2.9, 3.2, 3.5, 3.8, 4.0, 4.3, 4.6, 4.9, 5.2, 5.7, 6.2, 7.2, 8.4, 11.5] },
+  { minPred: 0.5, maxPred: 2, minOver: -Infinity, maxOver: 1, maxMin: 14, n: 1716, q: [-1.1, -0.7, -0.5, -0.3, -0.2, -0.1, -0.0, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 0.9, 1.2, 1.5, 2.2, 4.8] },
+  { minPred: 0.5, maxPred: 2, minOver: -Infinity, maxOver: 1, maxMin: 60, n: 4883, q: [-1.6, -1.0, -0.7, -0.5, -0.4, -0.2, -0.1, 0.0, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9, 1.1, 1.4, 1.8, 2.5, 3.6, 7.3] },
+  { minPred: 0.5, maxPred: 2, minOver: 1, maxOver: 3, maxMin: 14, n: 685, q: [-1.0, -0.5, -0.2, -0.0, 0.0, 0.1, 0.3, 0.4, 0.6, 0.7, 0.9, 1.1, 1.4, 1.7, 2.0, 2.4, 2.8, 3.6, 4.8, 8.9] },
+  { minPred: 0.5, maxPred: 2, minOver: 1, maxOver: 3, maxMin: 60, n: 1861, q: [-1.0, -0.4, -0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 1.7, 2.0, 2.3, 2.7, 3.2, 3.7, 4.3, 5.3, 6.9, 16.6] },
+  { minPred: 0.5, maxPred: 2, minOver: 3, maxOver: 5, maxMin: 60, n: 606, q: [-0.8, -0.2, 0.1, 0.4, 0.7, 1.1, 1.5, 1.7, 2.1, 2.5, 2.8, 3.2, 3.6, 4.1, 4.5, 5.0, 5.6, 6.6, 8.2, 10.4] },
+  { minPred: -Infinity, maxPred: 2, minOver: 5, maxOver: Infinity, maxMin: 60, n: 822, q: [0.0, 0.8, 1.8, 2.6, 3.2, 3.9, 4.4, 5.0, 5.2, 5.7, 6.1, 6.5, 6.9, 7.8, 8.4, 9.5, 11.3, 12.6, 15.1, 23.6] },
+];
 
 /** Hvor mange dager et sanntidsbasert bytte-estimat teller som i «Viktig
  *  avtale»-grensen (lowerBound). Prognosefeilen er målt på hundrevis av
@@ -159,11 +201,39 @@ export function liveDelayMin(leg: TripLeg, side: LegSide): number {
   return Number.isFinite(d) ? d : 0;
 }
 
+const GIVEN_USUAL_GRIDS = PROGNOSIS_ERROR_GIVEN_USUAL.map((b) => ({ ...b, grid: gridFromQuantiles(b.q) }));
+
+/** Prognosefeilen når vi vet hvor sen avgangen VANLIGVIS er (usualMin, median
+ *  mot rutetid). null = ikke målt for denne kombinasjonen → PROGNOSIS_ERROR. */
+export function prognosisErrorGivenUsual(
+  horizonMin: number, group: PrognosisGroup, predMin: number, usualMin: number,
+): QGrid | null {
+  if (group !== "bus" || !(predMin < 2) || !Number.isFinite(usualMin)) return null;
+  const over = usualMin - predMin;
+  const h = Math.max(0, horizonMin);
+  const cells = GIVEN_USUAL_GRIDS.filter((b) =>
+    predMin >= b.minPred && predMin < b.maxPred && over >= b.minOver && over < b.maxOver);
+  if (cells.length === 0) return null;
+  return (cells.find((b) => h <= b.maxMin) ?? cells[cells.length - 1]).grid;
+}
+
+/** Medianen i en fordeling på GRID. */
+export function gridMedian(g: QGrid): number {
+  const m = g.length >> 1;
+  return g.length % 2 ? g[m] : (g[m - 1] + g[m]) / 2;
+}
+
 /** Prognosefeilen for én side av et legg med sanntid: transportmiddel,
- *  hvor sen prognosen sier den er, og hvor lenge det er til. */
-export function legErrorGrid(leg: TripLeg, side: LegSide, nowMs = Date.now()): QGrid {
+ *  hvor sen prognosen sier den er, og hvor lenge det er til. Med `usualMin`
+ *  (avgangens vanlige forsinkelse mot rutetid) også hvor mye senere den
+ *  pleier å være enn prognosen (PROGNOSIS_ERROR_GIVEN_USUAL, 2026-12-12). */
+export function legErrorGrid(leg: TripLeg, side: LegSide, nowMs = Date.now(), usualMin?: number | null): QGrid {
   const exp = side === "start" ? leg.expectedStartTime : leg.expectedEndTime;
-  return prognosisErrorGrid((new Date(exp).getTime() - nowMs) / 60000, prognosisGroup(leg.mode), liveDelayMin(leg, side));
+  const h = (new Date(exp).getTime() - nowMs) / 60000;
+  const group = prognosisGroup(leg.mode);
+  const pred = liveDelayMin(leg, side);
+  return (usualMin != null ? prognosisErrorGivenUsual(h, group, pred, usualMin) : null)
+    ?? prognosisErrorGrid(h, group, pred);
 }
 
 /**
@@ -174,7 +244,7 @@ export function legErrorGrid(leg: TripLeg, side: LegSide, nowMs = Date.now()): Q
  * den måles fra expected (uten sanntid er expected = rutetid, flytt 0).
  */
 export function anchoredGrid(leg: TripLeg, side: LegSide, hist: QGrid | null, nowMs = Date.now()): QGrid | null {
-  if (isLive(leg)) return legErrorGrid(leg, side, nowMs);
+  if (isLive(leg)) return legErrorGrid(leg, side, nowMs, hist ? gridMedian(hist) : null);
   if (!hist) return null;
   const d = liveDelayMin(leg, side);
   return d === 0 ? hist : hist.map((v) => v - d);
@@ -238,12 +308,15 @@ export function boardingBufferMin(
 }
 
 /** Ett tall på samme måte: minutter å legge til expected-tiden.
- *  `histMin` er den historiske persentilen på nivå `level` (0,5 = median). */
+ *  `histMin` er den historiske persentilen på nivå `level` (0,5 = median).
+ *  `usualMin` = historisk median; utelatt brukes histMin når level er 0,5. */
 export function anchoredMinutes(
   leg: TripLeg, side: LegSide, histMin: number | null | undefined, level = 0.5, nowMs = Date.now(),
+  usualMin?: number | null,
 ): number | null {
   if (isLive(leg)) {
-    const g = legErrorGrid(leg, side, nowMs);
+    const usual = usualMin !== undefined ? usualMin : level === 0.5 ? histMin ?? null : null;
+    const g = legErrorGrid(leg, side, nowMs, usual);
     return g[Math.min(g.length - 1, Math.max(0, Math.round(level * g.length - 0.5)))];
   }
   if (histMin == null) return null;

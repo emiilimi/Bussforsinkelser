@@ -62,7 +62,7 @@ import {
   transferProbFromMarginals, blendTransfer, lowerBound, mixtureCdf, mixtureQuantile, mixtureGrid,
   ON_TIME_TARGET, SAFER_HINT_LEVEL, SAFER_HINT_MAX_EARLIER_MIN, frequencyWords, MARGINAL_PRIOR_DAYS,
 } from "@/lib/trip-model";
-import { isLive, liveDelayMin, legErrorGrid, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
+import { isLive, liveDelayMin, legErrorGrid, gridMedian, anchoredGrid, anchoredMinutes, LIVE_NEFF, boardingBufferMin, earlyQuantile, EARLY_LEVEL, typeDelayGrid } from "@/lib/live-model";
 
 /** Linjebrikkens farge for et legg (operatørfarge for buss/Bybanen, ellers transportmiddel). */
 const legChip = (leg: TripLeg) => lineChip(leg.mode, leg.line?.id, leg.line?.presentation?.colour);
@@ -1333,6 +1333,8 @@ function shiftPatternLeg(
   legIdx: number,
   newStartIso: string,
   newSjId: string | null,
+  /** Den nye avgangens egen sanntid (expected) fra avgangslista, hvis den har det. */
+  newExpectedIso: string | null = null,
 ): TripPattern {
   const leg = pattern.legs[legIdx];
   const deltaMin =
@@ -1341,14 +1343,20 @@ function shiftPatternLeg(
 
   const newStart = addMinutesToIso(leg.expectedStartTime, deltaMin);
   const newEnd = addMinutesToIso(leg.expectedEndTime, deltaMin);
+  // En annen avgang: sanntiden til den gamle gjelder ikke. Har den nye egen
+  // sanntid (2026-12-12), brukes den — samme forsinkelse antatt ved ankomst;
+  // ellers rutetid.
+  const liveMin = newExpectedIso
+    ? (new Date(newExpectedIso).getTime() - new Date(newStartIso).getTime()) / 60000
+    : null;
+  const live = liveMin != null && Number.isFinite(liveMin);
   const newLeg: TripLeg = {
     ...leg,
-    expectedStartTime: newStart,
-    expectedEndTime: newEnd,
-    // En annen avgang: sanntiden til den gamle gjelder ikke. Regnes som rutetid.
+    expectedStartTime: live ? addMinutesToIso(newStart, liveMin!) : newStart,
+    expectedEndTime: live ? addMinutesToIso(newEnd, liveMin!) : newEnd,
     aimedStartTime: newStart,
     aimedEndTime: newEnd,
-    realtime: false,
+    realtime: live,
     serviceJourney: leg.serviceJourney
       ? {
           id: newSjId ?? leg.serviceJourney.id,
@@ -1372,16 +1380,27 @@ function shiftPatternLeg(
     .filter((i) => i >= 0);
   const isFirstTransit = transitIdxs[0] === legIdx;
   const isLastTransit = transitIdxs[transitIdxs.length - 1] === legIdx;
+  // Reisens tider flyttes like mye som leggets egne (expected med sanntid,
+  // rutetid for seg). Før 2026-12-12 ble bare expected flyttet, med rutetids-
+  // forskjellen — kortet viste da «fremme 13:51, rutetid 14:01» og «2 min».
+  const diff = (a: string, b: string) => (new Date(a).getTime() - new Date(b).getTime()) / 60000;
+  const shift = (iso: string | undefined, by: number) => (iso ? addMinutesToIso(iso, by) : iso);
   const expectedStartTime = isFirstTransit
-    ? addMinutesToIso(pattern.expectedStartTime, deltaMin)
+    ? addMinutesToIso(pattern.expectedStartTime, diff(newLeg.expectedStartTime, leg.expectedStartTime))
     : pattern.expectedStartTime;
   const expectedEndTime = isLastTransit
-    ? addMinutesToIso(pattern.expectedEndTime, deltaMin)
+    ? addMinutesToIso(pattern.expectedEndTime, diff(newLeg.expectedEndTime, leg.expectedEndTime))
     : pattern.expectedEndTime;
+  const aimedStartTime = isFirstTransit
+    ? shift(pattern.aimedStartTime, diff(newLeg.aimedStartTime!, leg.aimedStartTime ?? leg.expectedStartTime))
+    : pattern.aimedStartTime;
+  const aimedEndTime = isLastTransit
+    ? shift(pattern.aimedEndTime, diff(newLeg.aimedEndTime!, leg.aimedEndTime ?? leg.expectedEndTime))
+    : pattern.aimedEndTime;
   const duration =
     (new Date(expectedEndTime).getTime() - new Date(expectedStartTime).getTime()) / 1000;
 
-  return { ...pattern, legs, expectedStartTime, expectedEndTime, duration };
+  return { ...pattern, legs, expectedStartTime, expectedEndTime, aimedStartTime, aimedEndTime, duration };
 }
 
 /**
@@ -2343,9 +2362,119 @@ function firstTransferLegIdx(p: TripPattern): number {
   return transferTargetLegs(p)[0] ?? -1;
 }
 
+/**
+ * Sjansen for å rekke et bytte A → B med `need` minutter (gange + margin):
+ * målte dager for paret veid mot hver linjes egen fordeling, og med sanntid
+ * prognosen + prognosefeilen. Trukket ut av kortets overgangsanalyse
+ * 2026-12-12, så «Bytt avgang» regner likt (før ga lista 4 % og kortet 3 %).
+ */
+function transferEstimator(
+  legA: TripLeg, legB: TripLeg,
+  duckStats: Map<string, DuckDelayRow> | undefined,
+  gapResult: TransferGapResult | undefined,
+) {
+  const totalGap = (new Date(legB.expectedStartTime).getTime() - new Date(legA.expectedEndTime).getTime()) / 60000;
+  // Hver linjes egen fordeling ved byttestoppet (lib/trip-model): A sin
+  // ankomst, B sin avgang. Brukes når de to avgangene har få eller ingen
+  // felles målte dager. Kildebelagte linjer (Bybanen) bruker operatørens
+  // tall — våre «målinger» for dem er rutetider, ikke sanntid.
+  const refA = referenceFor(legA.line?.id);
+  const refB = referenceFor(legB.line?.id);
+  const statA = legA.toPlace.quay?.id && legA.line?.id
+    ? duckStats?.get(`${legA.toPlace.quay.id}|${legA.line.id}`) : undefined;
+  const statB = legB.fromPlace.quay?.id && legB.line?.id
+    ? duckStats?.get(`${legB.fromPlace.quay.id}|${legB.line.id}`) : undefined;
+  // Fordelingene måles fra EXPECTED-tiden (totalGap er expected B − expected A):
+  // uten sanntid er det rutetiden, med sanntid prognosen + prognosefeilen
+  // (lib/live-model). Før 2026-11-25 ble historikken lagt oppå en prognose
+  // som allerede inneholdt dagens forsinkelse.
+  const liveA = isLive(legA);
+  const liveB = isLive(legB);
+  // Historisk forsinkelse mot rutetid ved byttestoppet (null = ingen data).
+  const histArr = statA ? quantileGrid(statA.p50_arr ?? statA.p50_dep, statA.p80_arr ?? statA.p80_dep, statA.p95_arr ?? statA.p95_dep) : null;
+  const histDep = statB ? quantileGrid(statB.p50_dep ?? statB.p50_arr, statB.p80_dep ?? statB.p80_arr, statB.p95_dep ?? statB.p95_arr) : null;
+  const arrGrid = refA ? referenceGrid(refA) : anchoredGrid(legA, "end", histArr);
+  const depGrid = refB ? ZERO_GRID : anchoredGrid(legB, "start", histDep);
+  // Innstilt B (kildens regularitet) = du står igjen og tar neste.
+  const margProb = (need: number) => {
+    const p = transferProbFromMarginals(totalGap, need, arrGrid, depGrid);
+    return p == null ? null : p * (refB?.regularity ?? 1);
+  };
+  const reference = refB ?? refA;
+
+  // Finnes det målte overgangsdager, HAR vi data — uansett hva
+  // transportmiddel-lista sier. Fram til 2026-10-26 sa overgangsanalysen
+  // «Mangler forsinkelsesdata» for T-bane mens tabellen under viste 22
+  // dager med målte tider: lista manglet `metro` (se MODES_WITH_DELAY_DATA),
+  // men overgangsfilene slår opp på linje/stopp og fant dataene.
+  const hasMeasuredGaps =
+    (gapResult?.actual.gaps.length ?? 0) + (gapResult?.pool.gaps.length ?? 0) > 0;
+  // Sanntid på ett av leggene gir et estimat selv uten historikk.
+  const hasDelayData =
+    (MODES_WITH_DELAY_DATA.has(legA.mode) && !!legA.line?.id) || hasMeasuredGaps || liveA || liveB;
+  // Samlet estimat (egne dager veid mot sammenlignbare, se shrunkProb) —
+  // brukes i merket, totalen og P80. De to sporene vises hver for seg i
+  // overgangsanalysen.
+  const ownTrack = gapResult?.actual.gaps ?? [];
+  const poolTrack = gapResult?.pool.gaps ?? [];
+  const fShrunk = (buf: number) =>
+    !hasDelayData || (ownTrack.length === 0 && poolTrack.length === 0) ? -1 : shrunkProb(ownTrack, poolTrack, buf);
+  // Målte dager veid mot marginal-estimatet (MARGINAL_PRIOR_DAYS, backtestet).
+  // Ved en kildebelagt linje teller ikke de «målte» dagene: de er rutetider.
+  const nJoint = ownTrack.length + poolTrack.length;
+  // Et målt gap = planlagt gap + B sin forsinkelse − A sin forsinkelse den
+  // dagen. Med sanntid erstattes den typiske forsinkelsen (medianen for
+  // linjen ved stoppet) med det prognosen venter i dag (prognosen +
+  // medianen av prognosefeilen, som er positiv: prognosene undervurderer
+  // forsinkelsen litt), for siden(e) med sanntid. Spredningen rundt — og at
+  // avgangene følger hverandre — beholdes.
+  // Fra 2026-12-12 vet prognosefeilen hvor sen avgangen vanligvis er
+  // (PROGNOSIS_ERROR_GIVEN_USUAL): en buss som pleier å være 6 min sen og vises
+  // «i rute», ventes fortsatt ~6 min sen — før ble de målte dagene da flyttet
+  // 5 min fram, som om den var mindre sen enn vanlig i dag.
+  const usualA = statA?.p50_arr ?? statA?.p50_dep ?? null;
+  const usualB = statB?.p50_dep ?? statB?.p50_arr ?? null;
+  const histMedA = usualA ?? 0;
+  const histMedB = usualB ?? 0;
+  const todayDelay = (leg: TripLeg, side: "start" | "end", usual: number | null) =>
+    liveDelayMin(leg, side) + (anchoredMinutes(leg, side, null, 0.5, undefined, usual) ?? 0);
+  const gapShift =
+    (liveB ? todayDelay(legB, "start", usualB) - histMedB : 0) -
+    (liveA ? todayDelay(legA, "end", usualA) - histMedA : 0);
+  const liveShift = (gaps: number[]) => gaps.map((g) => g + gapShift);
+  const estimate = (buf: number) => {
+    if (reference) {
+      const p = margProb(buf);
+      return p == null
+        ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
+        : { p, nEff: REFERENCE_DAYS, basis: "reference" as TransferBasis };
+    }
+    // Sanntid: prognosen + prognosefeilen (margProb), veid mot de målte
+    // dagene flyttet til dagens prognose (liveShiftedGaps), på samme måte
+    // som uten sanntid (MARGINAL_PRIOR_DAYS). Før 2026-12-07 ble de målte
+    // dagene kastet. Men de er det eneste som vet at to avganger følger
+    // hverandre (T-bane på samme spor, samme kø): 5 → 3 på samme
+    // plattform med 3 min fikk 76 %, mens de målte dagene sa 100 %.
+    if (liveA || liveB) {
+      const pLive = margProb(buf);
+      const pJoint = nJoint > 0 ? shrunkProb(liveShift(ownTrack), liveShift(poolTrack), buf) : -1;
+      const b = blendTransfer(pJoint, nJoint, pLive);
+      return b.p < 0
+        ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
+        : { p: b.p, nEff: Math.max(LIVE_NEFF, nJoint + MARGINAL_PRIOR_DAYS), basis: "live" as TransferBasis };
+    }
+    return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
+  };
+  return {
+    refA, refB, statA, statB, liveA, liveB, histArr, histDep, arrGrid, depGrid, margProb, reference,
+    hasMeasuredGaps, hasDelayData, ownTrack, poolTrack, nJoint, gapShift, estimate,
+  };
+}
+
 type AltDepartureRaw = {
   aimedTime: string | null;
   expectedTime: string | null;
+  realtime?: boolean;
   cancelled: boolean;
   destination: string | null;
   lineRef: string | null;
@@ -2366,15 +2495,17 @@ function LegAlternatives({
   duckQuery,
   walkSpeedKmh,
   sprintSpeedKmh,
+  duckStats,
 }: {
   pattern: TripPattern;
   legIdx: number;
-  onSelect: (newStartIso: string, sjId: string | null) => void;
+  onSelect: (newStartIso: string, sjId: string | null, expectedIso: string | null) => void;
   statsWindow: ResolvedStatsWindow;
   duckReady: boolean;
   duckQuery: DuckQueryFn;
   walkSpeedKmh: number;
   sprintSpeedKmh: number;
+  duckStats?: Map<string, DuckDelayRow>;
 }) {
   const leg = pattern.legs[legIdx];
   const quayId = leg.fromPlace.quay?.id ?? null;
@@ -2412,6 +2543,7 @@ function LegAlternatives({
     return {
       /** Byttet inn til dette legget (indeks i buildTransferSpecsForPattern), eller -1. */
       transferIdx: pos - 1,
+      prevIdx,
       walkMinBefore: prevIdx != null ? walkSecBetween(prevIdx, legIdx) / 60 : 0,
       // Tidligste mulige avgang: forrige buss' ankomst + gangtid
       earliestStartMs:
@@ -2472,8 +2604,12 @@ function LegAlternatives({
   // må» — pluss 10 sek. Målt 11.12: forsinkelsen til to busser etter hverandre
   // henger sammen (korrelasjon ~0,5), så når din buss er sen, er ofte den før
   // det også.
+  // Fra 2026-12-12 regnet som kortets bytte (transferEstimator): har avgangen
+  // sanntid i avgangslista, brukes den — står den 11 min sen på skjermen, er
+  // sjansen høy selv om den pleier å gå presist. Og bussen du kommer med sin
+  // sanntid teller på samme måte som i kortet.
   const chanceSpecs = useMemo(() => {
-    if (constraints.transferIdx < 0) return [] as Array<{ key: string; spec: TransferSpec }>;
+    if (constraints.transferIdx < 0) return [] as Array<{ key: string; cand: (typeof candidates)[number]; spec: TransferSpec }>;
     const base = buildTransferSpecsForPattern(pattern, statsWindow)[constraints.transferIdx];
     if (!base) return [];
     const early = candidates.filter((c) => c.tooEarly && !c.isCurrent).slice(-ALT_EARLIER_CHANCES);
@@ -2482,6 +2618,7 @@ function LegAlternatives({
       const key = c.serviceJourneyId ?? c.aimedTime!;
       return {
         key,
+        cand: c,
         spec: {
           ...base,
           key: `alt-${key}`,
@@ -2493,15 +2630,30 @@ function LegAlternatives({
   }, [candidates, pattern, statsWindow, constraints.transferIdx]);
   const runRatio = sprintSpeedKmh > 0 ? walkSpeedKmh / sprintSpeedKmh : 1;
   const chanceNeed = transferNeedMin(constraints.walkMinBefore, SPRINT_MARGIN_MIN, runRatio);
+  const legA = constraints.prevIdx != null ? pattern.legs[constraints.prevIdx] : null;
+  /** Avgangen som legg, med sin egen sanntid fra avgangslista. */
+  const candLeg = (c: AltDepartureRaw): TripLeg => {
+    const live = !!c.realtime && !!c.expectedTime;
+    return {
+      ...leg,
+      aimedStartTime: c.aimedTime!,
+      expectedStartTime: live ? c.expectedTime! : c.aimedTime!,
+      realtime: live,
+    };
+  };
   const { data: chances, isFetching: chancesLoading } = useQuery({
-    queryKey: ["alt-chance", duckReady, chanceNeed, ...chanceSpecs.map((c) => `${c.spec.arrSjId}>${c.spec.depSjId}@${c.spec.depAimedMin}`), statsWindowKey(statsWindow)],
-    enabled: chanceSpecs.length > 0,
+    queryKey: [
+      "alt-chance", duckReady, chanceNeed, !!duckStats, legA?.expectedEndTime, legA?.realtime,
+      ...chanceSpecs.map((c) => `${c.spec.arrSjId}>${c.spec.depSjId}@${c.spec.depAimedMin}~${c.cand.realtime ? c.cand.expectedTime : ""}`),
+      statsWindowKey(statsWindow),
+    ],
+    enabled: chanceSpecs.length > 0 && !!legA,
     queryFn: async () => {
       const out = new Map<string, number>();
-      for (const { key, spec } of chanceSpecs) {
+      for (const { key, cand, spec } of chanceSpecs) {
         try {
           const r = await computeTransferGap(spec, duckReady ? duckQuery : NO_DUCK);
-          out.set(key, shrunkProb(r.actual.gaps, r.pool.gaps, chanceNeed));
+          out.set(key, transferEstimator(legA!, candLeg(cand), duckStats, r).estimate(chanceNeed).p);
         } catch {
           out.set(key, -1);
         }
@@ -2530,11 +2682,15 @@ function LegAlternatives({
         // undefined = ikke regnet (for langt tilbake), null = regner, -1 = ingen data
         const chance = c.tooEarly && !c.isCurrent ? chanceOf(key) : undefined;
         const reachable = !c.tooEarly || (chance != null && chance > 0);
+        // Hvor sen avgangen står på skjermen nå (sanntid), hele minutter.
+        const lateNow = c.realtime && c.expectedTime && c.aimedTime
+          ? Math.round((new Date(c.expectedTime).getTime() - new Date(c.aimedTime).getTime()) / 60000)
+          : null;
         return (
         <button
           key={key}
           disabled={c.isCurrent || !reachable}
-          onClick={() => onSelect(new Date(c.timeMs).toISOString(), c.serviceJourneyId)}
+          onClick={() => onSelect(new Date(c.timeMs).toISOString(), c.serviceJourneyId, c.realtime && c.expectedTime ? c.expectedTime : null)}
           className={cn(
             "w-full flex items-center gap-2 text-xs rounded px-2 py-1 text-left transition-colors",
             c.isCurrent
@@ -2560,9 +2716,11 @@ function LegAlternatives({
             ) : chance != null && chance >= 0 ? (
               <span
                 className="text-[10px] text-muted-foreground tabular-nums"
-                title="Går før du er der etter rutetiden. Andelen av dagene den likevel ikke hadde gått da du kom (gange + 10 sek)."
+                title={lateNow != null && lateNow >= 1
+                  ? `Går før du er der etter rutetiden, men står ${lateNow} min sen på skjermen nå. Sjansen regnes fra skjermtiden og hvor mye den pleier å bomme (gange + 10 sek).`
+                  : "Går før du er der etter rutetiden. Andelen av dagene den likevel ikke hadde gått da du kom (gange + 10 sek)."}
               >
-                rekker den {Math.round(chance * 100)} %
+                rekker den {Math.round(chance * 100)} %{lateNow != null && lateNow >= 1 ? ` · ${lateNow} min sen nå` : ""}
               </span>
             ) : (
               <span className="text-[9px] text-muted-foreground italic">rekker ikke etter rutetiden</span>
@@ -2581,7 +2739,8 @@ function LegAlternatives({
         Ankomsttid antas lik kjøretid som opprinnelig avgang. Bytte av midtre legg kan
         bryte overganger — dette flagges i rødt. «Rekker den N %»: avgangen går før du er
         der etter rutetiden, men var så sen at du rakk den så mange av dagene
-        ({runRatio < 1 ? "løping" : "gange"} + 10 sek).
+        ({runRatio < 1 ? "løping" : "gange"} + 10 sek). Har den sanntid, regnes det fra
+        tiden på skjermen i stedet.
       </p>
     </div>
   );
@@ -3127,7 +3286,7 @@ function PlanNodeDetails({
         const live = isLive(leg);
         const depMin = anchoredMinutes(leg, "start", depStat?.p50_dep);
         const arrMin = anchoredMinutes(leg, "end", arrStat?.p50_arr);
-        const arr80 = anchoredMinutes(leg, "end", arrStat?.p80_arr, 0.8);
+        const arr80 = anchoredMinutes(leg, "end", arrStat?.p80_arr, 0.8, undefined, arrStat?.p50_arr ?? null);
         const estDep = depMin != null && (!live || Math.abs(depMin) >= 0.5)
           ? formatTime(addMinutesToIso(leg.expectedStartTime, depMin))
           : null;
@@ -3220,14 +3379,16 @@ function usePlanBChain({
     return { legB: null as TripLeg | null, walkMin: walkSec / 60 };
   }, [pattern, legAIdx]);
 
-  const p80ArrDelay = useMemo(() => {
+  const arrStatA = useMemo(() => {
     const quay = legA.toPlace.quay?.id;
     const line = legA.line?.id;
     if (!quay || !line) return null;
-    return duckStats?.get(`${quay}|${line}`)?.p80_arr ?? null;
+    return duckStats?.get(`${quay}|${line}`) ?? null;
   }, [legA, duckStats]);
+  const p80ArrDelay = arrStatA?.p80_arr ?? null;
 
-  const delayAssumptionMin = Math.max(anchoredMinutes(legA, "end", p80ArrDelay ?? 5, 0.8) ?? 0, 0);
+  const delayAssumptionMin = Math.max(
+    anchoredMinutes(legA, "end", p80ArrDelay ?? 5, 0.8, undefined, arrStatA?.p50_arr ?? null) ?? 0, 0);
   const missArrivalIso = useMemo(
     () => addMinutesToIso(legA.expectedEndTime, delayAssumptionMin + walkMin),
     [legA.expectedEndTime, delayAssumptionMin, walkMin],
@@ -4030,48 +4191,14 @@ function TripCard({
         continue;
       }
 
-      // Hver linjes egen fordeling ved byttestoppet (lib/trip-model): A sin
-      // ankomst, B sin avgang. Brukes når de to avgangene har få eller ingen
-      // felles målte dager. Kildebelagte linjer (Bybanen) bruker operatørens
-      // tall — våre «målinger» for dem er rutetider, ikke sanntid.
-      const refA = referenceFor(legA.line?.id);
-      const refB = referenceFor(legB.line?.id);
-      const statA = legA.toPlace.quay?.id && legA.line?.id
-        ? duckStats?.get(`${legA.toPlace.quay.id}|${legA.line.id}`) : undefined;
-      const statB = legB.fromPlace.quay?.id && legB.line?.id
-        ? duckStats?.get(`${legB.fromPlace.quay.id}|${legB.line.id}`) : undefined;
-      // Fordelingene måles fra EXPECTED-tiden (totalGap er expected B − expected A):
-      // uten sanntid er det rutetiden, med sanntid prognosen + prognosefeilen
-      // (lib/live-model). Før 2026-11-25 ble historikken lagt oppå en prognose
-      // som allerede inneholdt dagens forsinkelse.
-      const liveA = isLive(legA);
-      const liveB = isLive(legB);
-      // Historisk forsinkelse mot rutetid ved byttestoppet (null = ingen data).
-      const histArr = statA ? quantileGrid(statA.p50_arr ?? statA.p50_dep, statA.p80_arr ?? statA.p80_dep, statA.p95_arr ?? statA.p95_dep) : null;
-      const histDep = statB ? quantileGrid(statB.p50_dep ?? statB.p50_arr, statB.p80_dep ?? statB.p80_arr, statB.p95_dep ?? statB.p95_arr) : null;
-      const arrGrid = refA ? referenceGrid(refA) : anchoredGrid(legA, "end", histArr);
-      const depGrid = refB ? ZERO_GRID : anchoredGrid(legB, "start", histDep);
-      // Innstilt B (kildens regularitet) = du står igjen og tar neste.
-      const margProb = (need: number) => {
-        const p = transferProbFromMarginals(totalGap, need, arrGrid, depGrid);
-        return p == null ? null : p * (refB?.regularity ?? 1);
-      };
-      const reference = refB ?? refA;
-
       // Find the empirical gap distribution for this transfer.
       const spec = transferSpecs[t];
       const gapResult = spec ? gapMap?.get(spec.key) : undefined;
 
-      // Finnes det målte overgangsdager, HAR vi data — uansett hva
-      // transportmiddel-lista sier. Fram til 2026-10-26 sa overgangsanalysen
-      // «Mangler forsinkelsesdata» for T-bane mens tabellen under viste 22
-      // dager med målte tider: lista manglet `metro` (se MODES_WITH_DELAY_DATA),
-      // men overgangsfilene slår opp på linje/stopp og fant dataene.
-      const hasMeasuredGaps =
-        (gapResult?.actual.gaps.length ?? 0) + (gapResult?.pool.gaps.length ?? 0) > 0;
-      // Sanntid på ett av leggene gir et estimat selv uten historikk.
-      const hasDelayData =
-        (MODES_WITH_DELAY_DATA.has(legA.mode) && !!legA.line?.id) || hasMeasuredGaps || liveA || liveB;
+      const {
+        liveA, liveB, histArr, histDep, depGrid, margProb, reference,
+        hasDelayData, ownTrack, poolTrack, nJoint, gapShift, estimate,
+      } = transferEstimator(legA, legB, duckStats, gapResult);
       const assumingOnTime = !hasDelayData;
       const gaps = gapResult?.gaps ?? [];
       const source = gapResult?.source ?? "none";
@@ -4089,53 +4216,6 @@ function TripCard({
         };
       };
 
-      // Samlet estimat (egne dager veid mot sammenlignbare, se shrunkProb) —
-      // brukes i merket, totalen og P80. De to sporene vises hver for seg i
-      // overgangsanalysen.
-      const ownTrack = gapResult?.actual.gaps ?? [];
-      const poolTrack = gapResult?.pool.gaps ?? [];
-      const fShrunk = (buf: number) =>
-        !hasDelayData || (ownTrack.length === 0 && poolTrack.length === 0) ? -1 : shrunkProb(ownTrack, poolTrack, buf);
-      // Målte dager veid mot marginal-estimatet (MARGINAL_PRIOR_DAYS, backtestet).
-      // Ved en kildebelagt linje teller ikke de «målte» dagene: de er rutetider.
-      const nJoint = ownTrack.length + poolTrack.length;
-      // Et målt gap = planlagt gap + B sin forsinkelse − A sin forsinkelse den
-      // dagen. Med sanntid erstattes den typiske forsinkelsen (medianen for
-      // linjen ved stoppet) med det prognosen venter i dag (prognosen +
-      // medianen av prognosefeilen, som er positiv: prognosene undervurderer
-      // forsinkelsen litt), for siden(e) med sanntid. Spredningen rundt — og at
-      // avgangene følger hverandre — beholdes.
-      const histMedA = statA?.p50_arr ?? statA?.p50_dep ?? 0;
-      const histMedB = statB?.p50_dep ?? statB?.p50_arr ?? 0;
-      const todayDelay = (leg: TripLeg, side: "start" | "end") =>
-        liveDelayMin(leg, side) + (anchoredMinutes(leg, side, null, 0.5) ?? 0);
-      const gapShift =
-        (liveB ? todayDelay(legB, "start") - histMedB : 0) -
-        (liveA ? todayDelay(legA, "end") - histMedA : 0);
-      const liveShift = (gaps: number[]) => gaps.map((g) => g + gapShift);
-      const estimate = (buf: number) => {
-        if (reference) {
-          const p = margProb(buf);
-          return p == null
-            ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
-            : { p, nEff: REFERENCE_DAYS, basis: "reference" as TransferBasis };
-        }
-        // Sanntid: prognosen + prognosefeilen (margProb), veid mot de målte
-        // dagene flyttet til dagens prognose (liveShiftedGaps), på samme måte
-        // som uten sanntid (MARGINAL_PRIOR_DAYS). Før 2026-12-07 ble de målte
-        // dagene kastet. Men de er det eneste som vet at to avganger følger
-        // hverandre (T-bane på samme spor, samme kø): 5 → 3 på samme
-        // plattform med 3 min fikk 76 %, mens de målte dagene sa 100 %.
-        if (liveA || liveB) {
-          const pLive = margProb(buf);
-          const pJoint = nJoint > 0 ? shrunkProb(liveShift(ownTrack), liveShift(poolTrack), buf) : -1;
-          const b = blendTransfer(pJoint, nJoint, pLive);
-          return b.p < 0
-            ? { p: -1, nEff: 0, basis: "none" as TransferBasis }
-            : { p: b.p, nEff: Math.max(LIVE_NEFF, nJoint + MARGINAL_PRIOR_DAYS), basis: "live" as TransferBasis };
-        }
-        return blendTransfer(fShrunk(buf), nJoint, margProb(buf));
-      };
       const estDefault = estimate(need);
       // Sanntidsvisningen i overgangsanalysen: rutetid mot Entur nå, hvor ofte
       // skjermtiden bommer med mer enn 1 min (fra PROGNOSIS_ERROR), og hva
@@ -4150,8 +4230,8 @@ function TripCard({
         liveView = {
           aimedArr, aimedDep, expArr: legA.expectedEndTime, expDep: legB.expectedStartTime,
           aimedGap,
-          arrLateShare: liveA ? share(legErrorGrid(legA, "end"), (v) => v > 1) : null,
-          depEarlyShare: liveB ? share(legErrorGrid(legB, "start"), (v) => v < -1) : null,
+          arrLateShare: liveA ? share(legErrorGrid(legA, "end", undefined, histArr ? gridMedian(histArr) : null), (v) => v > 1) : null,
+          depEarlyShare: liveB ? share(legErrorGrid(legB, "start", undefined, histDep ? gridMedian(histDep) : null), (v) => v < -1) : null,
           modeA: legA.mode, modeB: legB.mode,
           pNoLive: blendTransfer(
             nJoint > 0 ? shrunkProb(ownTrack, poolTrack, need) : -1, nJoint, pMargHist).p,
@@ -5200,8 +5280,9 @@ function TripCard({
                       <LegAlternatives
                         pattern={pattern}
                         legIdx={legIdx}
-                        onSelect={(newStartIso, sjId) => {
-                          onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId));
+                        duckStats={duckStats}
+                        onSelect={(newStartIso, sjId, expectedIso) => {
+                          onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId, expectedIso));
                           setAltOpenLeg(null);
                         }}
                         statsWindow={statsWindow}
@@ -5508,8 +5589,9 @@ function TripCard({
                     <LegAlternatives
                       pattern={pattern}
                       legIdx={legIdx}
-                      onSelect={(newStartIso, sjId) => {
-                        onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId));
+                      duckStats={duckStats}
+                      onSelect={(newStartIso, sjId, expectedIso) => {
+                        onPatternChange(shiftPatternLeg(pattern, legIdx, newStartIso, sjId, expectedIso));
                         setAltOpenLeg(null);
                       }}
                       statsWindow={statsWindow}

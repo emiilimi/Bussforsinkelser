@@ -3,7 +3,57 @@
 > **Hensikt**: Én levende kilde for prosjektets status, datakilder, API, kjente svakheter og endringslogg.
 > Oppdateres for hver meningsfull endring. Hierarkisk strukturert per komponent slik at man enkelt kan se historikken til en gitt bit.
 
-**Sist oppdatert**: 2026-12-11
+**Sist oppdatert**: 2026-12-12
+
+## Endringslogg — 2026-12-12: sanntid «i rute» vet ikke at en avgang pleier å være sen
+
+Emilie (11.12): «Buss som er i rute og er 10 min unna kan fortsatt bli
+forsinket, og kan bli regelmessig forsinket». Målt på prognosene fra
+24.–30.11 (35 000 med sanntid): en buss skjermen viser «i rute» 15–60 min
+før, som VANLIGVIS er ≥ 5 min sen ved stoppet, gikk i median 5–6 min etter
+prognosen. `PROGNOSIS_ERROR` ga alle samme margin, så P80 holdt for 22–37 %
+av slike avganger og 89–96 % av de presise.
+
+**1. Prognosefeil gitt vanlig forsinkelse** (`lib/live-model.ts`):
+`PROGNOSIS_ERROR_GIVEN_USUAL` — faktisk − prognose for BUSS med prognosert
+forsinkelse < 2 min, delt på `over` = avgangens median (mot rutetid) −
+prognosert forsinkelse (< 1, 1–3, 3–5, ≥ 5 min) og horisont.
+`legErrorGrid(leg, side, now, usualMin)` bruker den når `usualMin` er kjent;
+`anchoredGrid` tar medianen av historikken den får, `anchoredMinutes` tar
+`usualMin` (eller `histMin` når level er 0,5). Ellers `PROGNOSIS_ERROR` som
+før. Ikke for: T-bane/trikk (for få), busser som alt vises ≥ 2 min sene
+(ingen gevinst målt), og påstigningsmarginen (`boardingBufferMin`) — der er
+det verre å stole på at bussen pleier å være sen.
+Bygges og testes av `pipeline/triplab/prognosis_given_usual.py [--test]`.
+Testet på dagene den ikke er tilpasset på (begge halvdeler): P80 holder
+50–99 % i gruppene (før 22–96 %), lavere pinball-tap i alle, P5 2–17 %.
+Dagene varierer: på de verste holder P80 for presise busser 75 % (før
+89–92 %) — appen blir mindre forsiktig for presise busser.
+
+Også rettet i byttet (`transferEstimator`, `gapShift`): de målte dagene ble
+flyttet med «prognose + median prognosefeil − vanlig forsinkelse». For en
+buss som pleier å være 6 min sen og vises i rute, flyttet det dagene ~5 min
+som om bussen var mindre sen enn vanlig i dag. Nå ~0.
+
+**2. «Bytt avgang» bruker avgangens egen sanntid.** Avgangslista hentet
+`expectedTime`/`realtime`, men brukte dem ikke. Nå regnes «rekker den N %»
+med samme funksjon som kortets bytte (`transferEstimator`, trukket ut av
+`TripCard.transferAnalysis`), med avgangen som legg med sin egen sanntid. Står
+den sen på skjermen, vises «· N min sen nå». Velger du den, følger sanntiden
+med (`shiftPatternLeg(..., newExpectedIso)`; samme forsinkelse antatt ved
+ankomst). Før ga lista og kortet ulike tall (4 % mot 3 %): lista brukte bare
+de målte dagene, kortet blandet inn marginalene.
+
+**3. `shiftPatternLeg`**: reisens egne tider ble flyttet med rutetids-
+forskjellen og rutetiden (`aimedStartTime/aimedEndTime`) ikke i det hele
+tatt — kortet viste «fremme 13:51, rutetid 14:01, 2 min» etter bytte til
+en tidligere avgang. Nå flyttes de like mye som leggets egne tider.
+
+Klikktestet lokalt (Kringsjå → Ullevål sykehus, linje 18 med en forsinkelse
+lagt inn i avgangssvaret i nettleseren): 13:48 «rekker den 98 % · 16 min sen
+nå», valgt → kortet «Rekker byttet 98 %», «fremme 14:07, rutetid 13:51».
+`replay_trips.py` er ikke kjørt: den spiller av uten sanntid, og endringen
+gjelder bare legg med sanntid. Løfteloggen fanger det opp fra neste kjøring.
 
 ## Endringslogg — 2026-12-11 (2): «Bytt avgang» viser sjansen for bussen før
 
